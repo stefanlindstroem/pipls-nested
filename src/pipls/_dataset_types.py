@@ -8,6 +8,8 @@ from dataclasses import dataclass, field
 import numpy as np
 from numpy.typing import NDArray
 
+from ._result_validation import _read_only_float_array
+
 FloatArray = NDArray[np.float64]
 
 
@@ -108,11 +110,7 @@ def _validated_matrix(
     if raw.ndim != 2:
         expected = "one or two dimensions" if allow_vector else "two dimensions"
         raise ValueError(f"{name} must have {expected}.")
-    array = np.array(raw, dtype=np.float64, copy=True)
-    if not np.all(np.isfinite(array)):
-        raise ValueError(f"{name} must contain only finite values.")
-    array.setflags(write=False)
-    return array
+    return _read_only_float_array(raw, name=name, ndim=2)
 
 
 def _validated_names(

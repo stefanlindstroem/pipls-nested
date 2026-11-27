@@ -46,6 +46,12 @@ This index lists current numbered decisions only. Completed intermediate records
 - [0164: lean reference architecture](0164-lean-reference-architecture.md)
 - [0165: selection evidence and OOF diagnostic boundary](0165-selection-evidence-and-oof-diagnostic-boundary.md)
 
+- [0166: compositional selection and nested validation](0166-compositional-selection-and-nested-validation.md)
+
+- [0167: native validation and report construction (implementation pending)](0167-native-validation-and-report-construction.md)
+
+- [0168: reference implementation cleanup](0168-reference-implementation-cleanup.md)
+
 ## Historical navigation
 
 - [Compact development history](history.md)

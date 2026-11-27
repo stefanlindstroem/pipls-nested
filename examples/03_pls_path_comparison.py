@@ -160,8 +160,8 @@ def run_dataset(dataset: str) -> DatasetComparison:
         float(np.max(pls_path.cv_mse_mean + pls_path.cv_mse_std)),
     )
     axis.set_title(_case_title(dataset))
-    axis.set_xlabel("Nr of components")
-    axis.set_ylabel("Mean response-standardized CV-MSE (±1 SD)")
+    axis.set_xlabel("Number of components")
+    axis.set_ylabel("Standardized CV-MSE (±1 SD)")
     axis.set_xticks(cross_covariance_path.n_components)
     axis.set_ylim(0.0, max(1.0, 1.05 * upper))
     axis.margins(x=0.05)

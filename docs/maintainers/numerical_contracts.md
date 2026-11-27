@@ -10,7 +10,9 @@
   raises `ValueError`.
 - Repeated or nearly repeated singular values identify subspaces, not stable signed basis columns.
   Compare projectors, principal angles, singular values, regression maps, or predictions.
-- Invalid dimensions are errors and are never silently clamped.
+- Explicit invalid dimensions are errors and are never silently clamped. Automatic fit-local EPV
+  resolves its rank within the verified training-local feasibility bounds in Decision 0166;
+  it never reduces the prescribed component count.
 
 ## Private response-subspace factorization
 
@@ -35,17 +37,25 @@ either response-side SVD with randomized routines. The retained predictor-rank v
 the single rank-feasibility contract for `Z`; the response-subspace helpers do not add a second rank
 threshold.
 
+Under Decision 0168, exact predictor decomposition from feasibility preflight may be reused by
+bare regression candidates on the same training partition. The verified numerical rank and its
+full-spectrum tolerance are preserved; the basis is sliced at the candidate's realized rank.
+The response basis, regression map and final coupling are still constructed independently for
+each candidate. Randomized decompositions, pipelines and estimator subclasses retain ordinary
+fitting. Reuse is bounded, temporary and never shared across partitions or independent search fits.
+
 ## Estimator preprocessing and finite behavior
 
-Every fixed fit learns predictor and response means from its own training observations. Both blocks
+Every regression fit learns predictor and response means from its own training observations. Both blocks
 are always centered. `scale` supplies the backward-compatible scaling default for both blocks;
 non-`None` `scale_x` and `scale_y` values override predictor and response scaling independently.
 Enabled scaling uses safe sample standard deviations with `ddof=1`; disabled scaling stores a unit
 scale vector for that block. Search candidates learn these quantities independently inside each
-training fold, and `refit()` learns them again from the supplied full training data.
+training fold, and `fit_selected()` learns them again from the supplied full training data.
 
-Public fits are transactional. A failed fit removes old and partial fitted state. A failed search
-refit leaves the fitted search unchanged because refitting operates on a fresh clone.
+Public fits are transactional. A failed fit, including automatic refitting, removes old and
+partial fitted state. A failed manual `fit_selected()` leaves the fitted search unchanged
+because manual fitting operates on a fresh clone.
 
 Finite float64 inputs must either produce finite public fitted/output arrays or raise a clear
 exception. Range-safe fallbacks are allowed only where ordinary finite calculations overflow or a
@@ -58,11 +68,11 @@ and response storage must be copied when needed for correctness.
 ## Search feasibility and candidate evaluation
 
 The search materializes one split set and verifies predictor feasibility in every transformed
-training fold. With:
+training fold and in the eventual refit partition. With:
 
-- `p_min`: minimum transformed feature count;
+- `p_min`: minimum transformed feature count across fitting partitions;
 - `n_train_min`: minimum materialized training-fold size;
-- `r_num_min`: minimum verified fold numerical rank;
+- `r_num_min`: minimum verified numerical rank across fitting partitions;
 
 the hard predictor-rank ceiling is
 
@@ -73,31 +83,23 @@ min(p_min, n_train_min - 1, r_num_min)
 An explicit positive integer `max_predictor_rank` adds a user restriction by taking the minimum with
 that hard ceiling. `max_predictor_rank=None` adds no statistical or heuristic cap.
 
-With `predictor_rank_values=None`, the ordinary rank domain contains every integer from one through
-that effective ceiling, subject to `n_components <= predictor_rank`. The constructor default
-`search_method="exhaustive"` evaluates every admissible pair. `search_method="adaptive"` uses the
-same domain but may evaluate only a deterministic subset; `search_is_exhaustive_` reports achieved
-coverage. Private numerical tie behavior uses dedicated numerical tie tolerances and deterministic
-smaller-rank ordering.
+`CVRank()` uses the complete feasible integer domain. Its default exhaustive coverage evaluates
+every admissible pair; adaptive coverage may evaluate a deterministic subset. `FixedRank` prescribes
+one integer rank. Only `CVRank` carries predictor-rank optimization evidence, including for a
+singleton candidate list.
 
-The EPV policy is separate from hard feasibility. With total sample count `n` and positive finite
-`c = samples_per_predictor_rank`, its nominal fixed rank is
+The default `EPVRank()` resolves rank per fit, with `samples_per_rank=10.0`. Values below 5
+remain legal (above 1) and emit `PredictorRankSupportWarning`. The per-fit formula is defined in
+[PiPLSRegression](../api/regression.md). Preflight uses the same nominal rank request as each fit,
+including its cap, and the corresponding verified rank. The common minimum is a component-domain
+bound, not an integer rank substituted into the candidate. The candidate cache uses `(h, None)`
+for EPV within that search; integer candidates use `(h, r)`. The evaluator records actual fitted
+ranks for both. See the [public evidence contract](../path_selection.md#epv-policy).
 
-```text
-min(p, ceil(n / c))
-```
-
-and the effective EPV rank is the minimum of that nominal value and the effective hard/user
-ceiling. The ceiling operation and use of the full supplied `n` are normative.
-`samples_per_predictor_rank=10.0` is the EPV default; values below 5 remain legal and emit
-`PredictorRankSupportWarning`. A nondefault `samples_per_predictor_rank` is invalid outside
-`predictor_rank_values="epv"`. EPV and one-rank explicit sequences perform no predictor-rank
-optimization and carry no predictor-rank tolerance evidence.
-
-Candidate pairs satisfy `1 <= n_components <= min(n_targets, predictor_rank)` and are fixed-model
-clones. Fold-local preprocessing, scoring, and warning suppression must not leak validation data.
+Candidate configurations satisfy `1 <= n_components <= min(n_targets, predictor_rank_)` in each
+fit. Fold-local preprocessing, scoring, and warning suppression must not leak validation data.
 The component-count domain is resolved after the active predictor-rank policy so
-`n_components_values="all"` cannot request a component count above a fixed or EPV rank.
+automatic component rules cannot request a component count above a feasible rank.
 
 Decision 0148 preserves private score comparison for exact-reference identification,
 `rank_test_score`, and adaptive refinement. Its accepted final retained-rank rule uses separate
@@ -155,9 +157,9 @@ splits; no standard error is derived or exposed.
 
 Predictor-rank and component-count tolerances are separate stages. Predictor-rank tolerances are
 configured on `PiPLSSearchCV` and act in configured-score units within each component count.
-Component-count tolerances are supplied to `select()` or rule-based `refit()` and act on the
-resulting conditioned path in CV-MSE units. `refit(selection=...)` rejects nondefault tolerances
-because the immutable selection has already resolved that decision.
+Component-count tolerances are configured by `MinimumCVMSE` and act on the conditioned path
+(or an explicitly selected subset of evaluated counts) in CV-MSE units. `fit_selected()` accepts
+only a resolved selection, or defaults to the stored `selection_`.
 
 Let `M_min` be the exact minimum stored path mean. For a resolved nonnegative relative tolerance
 `delta_rel` and nonnegative absolute tolerance `delta_abs`:
@@ -174,31 +176,23 @@ hold, exact boundary equality is eligible, and a zero minimum keeps the relative
 `relative_tolerance=None` resolves to `sqrt(np.finfo(np.float64).eps)`. Relative tolerance must be
 finite and nonnegative. Absolute tolerance may also be positive infinity, which disables that cap;
 NaN, negative values, and negative infinity are invalid. Tolerances apply only to
-`rule="minimum_cv_mse"`.
+`MinimumCVMSE`.
 
 The component-count selection retains an unruled exact-minimum path row, resolved tolerances, and
 a derived effective threshold. Under Decision 0148, that reference row retains its own independent
 predictor-rank evidence. Direct component lookup and `best_score` have no component-count tolerance
 provenance but still carry predictor-rank evidence for optimized policies. All provenance must remain
-exactly reproducible for the shared OOF-report and full-data-refit compatibility validation.
+exactly reproducible for full-data-refit compatibility validation.
 
 ## OOF reporting
 
-`oof_report()` reuses defensive copies of every split materialized by the fitted search. Each
-selected fixed pair is refitted on every training fold. Multiple validation predictions for one
-observation are averaged. Counts record how many predictions contributed.
-
-Coverage representation is exact:
-
-- positive count: complete finite prediction row;
-- zero count: complete NaN prediction row.
-
-Pooled OOF R2 is computed only over covered observations and is `None` when fewer than two covered
-rows make it undefined. The report does not rescore candidates or fit a full-data model.
-
-Foldwise $R^2$ scoring is rejected when any validation split contains fewer than two observations.
-This is a protocol-neutral scorer-domain check; it does not identify or attach provenance for the
-validation protocol that produced the singleton split.
+Native `cross_validate()` clones the estimator per split;
+`PiPLSOOFReport.from_cv_results()` extracts evidence without refitting. Predictive searches repeat
+selection within each training partition; regression configurations do not. Passing the selected
+model and `cv=search.cv_splits_` explicitly reuses the original splits. Fit-local EPV is resolved
+again in each fit. See [OOF diagnostics](../oof_diagnostics.md) for the canonical report and metric
+contracts. Covered rows are finite; uncovered rows are NaN with zero count. Foldwise R2 is None
+for singleton folds; ordinary inner-search R2 scoring rejects singleton validation splits.
 
 ## Immutable public results
 

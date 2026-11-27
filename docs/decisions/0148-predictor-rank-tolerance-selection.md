@@ -6,6 +6,10 @@ Accepted and implemented. The constructor tolerance controls, immutable optimize
 conditioned-path selection rules, and adaptive tolerance-boundary refinement are current. Decision
 0154 owns the explicit EPV policy and full-domain automatic-search contract.
 
+[Decision 0166](0166-compositional-selection-and-nested-validation.md) records the accepted target
+for the pending selection and validation migration. N05 supersedes its old rank and component configuration interfaces; remaining contracts
+continue to apply until the corresponding migration patch changes them.
+
 ## Context
 
 `PiPLSSearchCV` makes two model-complexity choices at different levels. For each evaluated component
@@ -20,7 +24,7 @@ user-controlled tradeoff between predictor-subspace dimension and observed valid
 
 The two choices therefore need separate tolerance controls. Predictor-rank tolerances belong to
 search construction because they determine every row of `component_path_`. Component-count
-tolerances remain post-fit arguments to `select()` and `refit()` because they act on the completed
+tolerances remain post-fit arguments to `select()` and `fit_selected()` because they act on the completed
 path.
 
 ## Decision
@@ -129,7 +133,7 @@ PiPLSSearchCV(
 infinity disables the absolute cap. Booleans, NaN, negative values, and negative infinity are
 invalid.
 
-The arguments are not added to `PiPLSRegression`, `select()`, or `refit()`. They determine the fitted
+The arguments are not added to `PiPLSRegression`, `select()`, or `fit_selected()`. They determine the fitted
 search evidence and therefore participate in scikit-learn cloning, `get_params()`, `set_params()`,
 repr, and pickle behavior.
 

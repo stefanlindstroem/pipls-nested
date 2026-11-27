@@ -6,6 +6,10 @@ Accepted and implemented. Decision 0154 owns the current full-feasible predictor
 coverage defaults, Decision 0143 owns post-search selection/OOF/refit semantics, and Decision 0155
 owns the fixed-estimator response-subspace policy.
 
+[Decision 0166](0166-compositional-selection-and-nested-validation.md) records the accepted target
+for the selection and validation migration. N03 implements its direct-fit rank rules; the
+N06 implements predictive search and automatic refitting; Decision 0166 governs that lifecycle.
+
 ## Context
 
 `PiPLSRegression` once mixed fixed-rank fitting with internal predictor-rank selection while a
@@ -18,13 +22,14 @@ meta-estimator for package-owned path evaluation and selection.
 
 ## Decision
 
-`PiPLSRegression` fits one explicit pair $(h,r_\pi)$.
+`PiPLSRegression` fits prescribed components with either a fixed rank or fit-local EPV.
 
-- `predictor_rank` is a positive integer, not a search mode or a rule-derived ceiling.
-- `fit()` performs no cross-validation or parameter selection.
+- Direct rank configuration and resolution follow Decision 0166. N05 removes the transitional scalar
+  `predictor_rank`; use `FixedRank` or `EPVRank`.
+- `fit()` performs no cross-validation or CV-based parameter selection.
 - Cross-validation controls, scoring controls, OOF reporting, and search-result state do not belong
   to the fixed estimator.
-- A direct fixed fit emits `PredictorRankSupportWarning` when $n/r_\pi < 3$; algebraically
+- A direct fit emits `PredictorRankSupportWarning` when $n/r_\pi < 3$; algebraically
   infeasible ranks remain errors.
 
 `PiPLSSearchCV` is the standard package interface for Pi-PLS model selection.
@@ -34,13 +39,14 @@ meta-estimator for package-owned path evaluation and selection.
   restriction; the statistical $n/c$ heuristic belongs only to the explicit EPV policy.
 - It materializes the validation splits, evaluates fixed-rank estimator clones, and conditionally
   retains one predictor rank for every component count.
-- `fit()` stores search evidence only. It does not fit or retain a final full-data model.
+- `fit()` selects a conditioned row and refits by default; `refit=False` retains evidence
+  without a predictive model (Decision 0166).
 - Selected-row lookup, selection-conditioned OOF reporting, and explicit full-data refitting are
   post-fit search operations governed by Decision 0143.
 - Controlled internal candidate fits suppress only the expected `PredictorRankSupportWarning`; other
   warnings and errors remain visible.
 
-Fixed `PiPLSRegression` instances remain compatible with ordinary scikit-learn meta-estimators when
+Direct `PiPLSRegression` instances remain compatible with ordinary scikit-learn meta-estimators when
 users supply explicit valid rank pairs. Repository examples use `PiPLSSearchCV` for the standard
 Pi-PLS path rather than presenting a rectangular external `GridSearchCV` grid as the primary
 workflow.

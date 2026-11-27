@@ -123,19 +123,31 @@ they are not causal effects or automatic importance measures.
 
 `prediction_diagnostics()` takes observed and predicted responses explicitly and requires a
 provenance label. Standardization uses centers and sample standard deviations calculated from the
-observed responses and does not alter the original-unit predictions. Selection-conditioned OOF
+observed responses and does not alter the original-unit predictions. Selection-conditioned CV
 predictions remain descriptive post-selection diagnostics rather than an independent estimate of
 future performance.
 
-### Observed versus predicted { #observed-versus-predicted }
+### Observed responses versus model outputs { #observed-versus-predicted }
 
-Use `observed_standardized` and `predicted_standardized` with an identity reference, while keeping
-`prediction_kind` visible so fitted, OOF, and external-test predictions are not conflated.
+Use `observed_standardized` and `predicted_standardized` with an identity reference, identical
+axis limits and equal scaling. Name the display according to the provenance of the model outputs:
 
-### Residuals versus predicted { #residuals-versus-predicted }
+| Display title | Output axis (before any standardization qualifier) | `prediction_kind` |
+| --- | --- | --- |
+| Observed versus fitted responses | Fitted response | `"fitted values"` |
+| Observed versus CV-predicted responses | CV-predicted response | `"fixed-parameter OOF predictions"` or `"selection-conditioned OOF predictions"` |
+| Observed versus nested CV-predicted responses | Nested CV-predicted response | `"nested OOF predictions"` |
+| Observed versus predicted responses (independent test) | Predicted response | `"external test predictions"` |
+
+OOF (out-of-fold) is a technical term covering both ordinary and nested CV predictions; it does
+not imply selection independence. The API provenance strings remain unchanged. Nested CV only
+assesses selection steps repeated within outer training partitions.
+
+### Residuals versus model outputs { #residuals-versus-predicted }
 
 Use `predicted_standardized` against `residual_standardized` with a zero-residual reference.
-Patterns can reveal systematic structure but do not supply formal uncertainty tests.
+Use the same provenance-specific output-axis labels as above. Patterns can reveal systematic
+structure but do not supply formal uncertainty tests.
 
 ### Standardized RMSE { #standardized-rmse }
 
@@ -151,8 +163,8 @@ For response $j$,
 R_j^2=1-\frac{\sum_i (y_{ij}-\hat y_{ij})^2}{\sum_i (y_{ij}-\bar y_j)^2}.
 \end{equation}
 
-Interpretation follows `prediction_kind`: fitted values describe training fit, while OOF or
-external-test values describe the supplied predictions. $R_j^2$ alone is not evidence of unbiased
+Interpretation follows `prediction_kind`: fitted values describe training fit, while CV, nested CV or
+independent-test values describe the supplied predictions. $R_j^2$ alone is not evidence of unbiased
 post-selection performance.
 
 ::: pipls.inspection.PredictionKind

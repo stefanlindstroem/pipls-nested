@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import runpy
 import shutil
 import sys
 from pathlib import Path
@@ -19,13 +20,6 @@ import matplotlib  # noqa: E402
 
 matplotlib.use("Agg")
 matplotlib.rcParams["svg.hashsalt"] = "pipls-quick-start-tutorial"
-import matplotlib.pyplot as plt  # noqa: E402
-from matplotlib.figure import Figure  # noqa: E402
-
-from pipls import PiPLSSearchCV  # noqa: E402
-from pipls.datasets import load_pulp  # noqa: E402
-from pipls.inspection import prediction_diagnostics  # noqa: E402
-
 DEFAULT_OUTPUT_DIR = REPOSITORY_ROOT / "docs" / "assets" / "generated" / "quick_start"
 FIGURE_FILENAMES = ("observed_vs_fitted.svg",)
 
@@ -38,15 +32,6 @@ def _sha256(path: Path) -> str:
     return digest.hexdigest()
 
 
-def _save_svg(figure: Figure, path: Path) -> None:
-    figure.savefig(
-        path,
-        format="svg",
-        metadata={"Creator": "Pi-PLS repository", "Date": None},
-    )
-    plt.close(figure)
-
-
 def render_quick_start_tutorial_assets(output_dir: Path = DEFAULT_OUTPUT_DIR) -> Path:
     """Generate the quick-start figure and return the semantic manifest path."""
 
@@ -55,37 +40,16 @@ def render_quick_start_tutorial_assets(output_dir: Path = DEFAULT_OUTPUT_DIR) ->
         shutil.rmtree(output_dir)
     output_dir.mkdir(parents=True)
 
-    data = load_pulp()
-    X, Y = data.X, data.Y
-    search = PiPLSSearchCV().fit(X, Y)
-    model = search.refit(X, Y, rule="minimum_cv_mse")
-    diagnostics = prediction_diagnostics(
-        Y,
-        model.predict(X),
-        prediction_kind="fitted values",
-    )
-    observed = diagnostics.observed_standardized.ravel()
-    fitted = diagnostics.predicted_standardized.ravel()
-    mean_standardized_rmse = float(diagnostics.standardized_rmse.mean())
-    limits = [
-        min(float(observed.min()), float(fitted.min())),
-        max(float(observed.max()), float(fitted.max())),
-    ]
-
-    figure, axis = plt.subplots(figsize=(5.8, 5.4), layout="constrained")
-    axis.scatter(observed, fitted)
-    axis.plot(limits, limits, "--", color="0.4")
-    axis.set_xlim(limits)
-    axis.set_ylim(limits)
-    axis.set_aspect("equal", adjustable="box")
-    axis.set_xlabel("Observed response, standardized")
-    axis.set_ylabel("Fitted response, standardized")
-    axis.set_title(
-        rf"Pulp $\Pi$-PLS fit; mean standardized RMSE = {mean_standardized_rmse:.2f}"
-    )
-    axis.grid(alpha=0.2)
     figure_path = output_dir / FIGURE_FILENAMES[0]
-    _save_svg(figure, figure_path)
+    example = runpy.run_path(
+        str(REPOSITORY_ROOT / "examples" / "01_pulp_quick_start.py"),
+        init_globals={"OUTPUT_PATH": figure_path},
+    )
+    data = example["data"]
+    search = example["search"]
+    model = example["model"]
+    diagnostics = example["diagnostics"]
+    mean_standardized_rmse = example["mean_standardized_rmse"]
 
     manifest = {
         "schema_version": 1,
@@ -95,8 +59,8 @@ def render_quick_start_tutorial_assets(output_dir: Path = DEFAULT_OUTPUT_DIR) ->
         },
         "analysis": {
             "selected_n_components": model.n_components,
-            "selected_predictor_rank": model.predictor_rank,
-            "search_method": search.search_method,
+            "selected_predictor_rank": model.predictor_rank_,
+            "rank_selection": type(search.rank_selection_).__name__,
             "search_is_exhaustive": search.search_is_exhaustive_,
             "max_predictor_rank": search.max_predictor_rank_,
             "prediction_kind": diagnostics.prediction_kind,

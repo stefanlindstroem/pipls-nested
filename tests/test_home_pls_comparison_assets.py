@@ -81,7 +81,7 @@ def _fake_evaluation(case: str) -> SimpleNamespace:
     )
     search = SimpleNamespace(
         estimator=estimator,
-        search_method=search_method,
+        rank_selection_=SimpleNamespace(search_method=search_method),
         search_is_exhaustive_=search_is_exhaustive,
         max_predictor_rank_=max_rank,
         n_jobs=n_jobs,
@@ -128,6 +128,9 @@ def test_home_renderer_writes_simplified_matched_protocol_assets(
     assert comparison["response_subspace"] == "cross_covariance"
     assert comparison["cv"] == {"n_splits": 5, "shuffle": True, "random_state": 0}
     assert math.isfinite(float(comparison["shared_y_max"]))
+    assert comparison["shared_y_max"] >= 1.0
+    assert comparison["x_label"] == "Number of components"
+    assert comparison["y_label"] == "Standardized CV-MSE (±1 SD)"
 
     assert set(manifest["cases"]) == {"pulp", "tobacco"}
     assert manifest["cases"]["pulp"]["dataset"] == {"id": "pulp", "version": "1"}

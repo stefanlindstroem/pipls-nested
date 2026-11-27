@@ -6,7 +6,7 @@ import matplotlib.pyplot as plt
 import numpy as np
 from _support.metric_plotting import response_r2_ylim
 from numpy.typing import NDArray
-from sklearn.model_selection import KFold
+from sklearn.model_selection import KFold, cross_validate
 
 from pipls import PiPLSSearchCV
 from pipls.component_path import PiPLSComponentPath, PiPLSSelection
@@ -19,10 +19,99 @@ from pipls.inspection import (
     pipls_display_factors,
     prediction_diagnostics,
 )
+from pipls.metrics import neg_response_standardized_mse
+from pipls.selection import EPVRank
+from pipls.validation import PiPLSOOFReport
 
 ANALYSIS_DIR = Path(__file__).resolve().parent / "results" / "sugarcane_post_analysis"
-CHOSEN_N_COMPONENTS = 2
 CV = KFold(n_splits=5, shuffle=True, random_state=0)
+
+
+def main() -> None:
+    data = load_sugarcane()
+    X = data.X
+    Y = data.Y
+    wavelengths = np.asarray(data.feature_names, dtype=np.float64)
+    response_names = list(data.target_names)
+
+    # Use the more permissive EPV choice c=5 to regularize the spectral
+    # predictor subspace while retaining sufficient rank for this dataset.
+    # Predictor rank is resolved in each fit independently of the component-count choice.
+    search = PiPLSSearchCV(
+        rank_selection=EPVRank(samples_per_rank=5.0),
+        cv=CV,
+    )
+    search.fit(X, Y)
+    path = search.component_path_
+    selection = search.selection_
+
+    # Reuse search splits for inexpensive, selection-conditioned CV diagnostics.
+    model = search.best_estimator_
+    results = cross_validate(
+        model, X, Y, cv=search.cv_splits_, n_jobs=search.n_jobs,
+        scoring=neg_response_standardized_mse,
+        return_estimator=True, return_indices=True, error_score="raise",
+    )
+    conditional = PiPLSOOFReport.from_cv_results(results, X, Y)
+    del results
+    oof_predictions = conditional.oof_predictions
+    diagnostics = prediction_diagnostics(
+        Y,
+        oof_predictions,
+        prediction_kind="selection-conditioned OOF predictions",
+    )
+
+    # Calculate fitted-model inspection results.
+    factors = pipls_display_factors(model.decomposition_)
+    structure = latent_structure(model)
+
+    # Render the final reports from completed public result objects.
+    _plot_component_path(
+        path,
+        selection,
+        ANALYSIS_DIR / "component_path.pdf",
+    )
+    _plot_pipls_factors(
+        factors,
+        wavelengths,
+        response_names,
+        selected_n_components=selection.n_components,
+        selected_predictor_rank=model.predictor_rank_,
+        output_path=ANALYSIS_DIR / "pipls_factors.pdf",
+    )
+    _plot_prediction_diagnostics(
+        diagnostics,
+        response_names,
+        ANALYSIS_DIR / "prediction_diagnostics.pdf",
+    )
+    _plot_latent_structure(
+        structure,
+        wavelengths,
+        response_names,
+        ANALYSIS_DIR / "latent_structure.pdf",
+    )
+    _plot_coefficients(
+        structure,
+        wavelengths,
+        response_names,
+        ANALYSIS_DIR / "coefficients.pdf",
+    )
+
+    print(f"X shape: {X.shape}; Y shape: {Y.shape}")
+    print(f"Selection-conditioned CV-MSE: {conditional.mean_fold_mse:.3f}")
+    print(
+        "Selected Π-PLS: "
+        f"n_components={model.n_components}, predictor_rank={model.predictor_rank_}"
+    )
+    print(
+        "EPV predictor ranks: "
+        f"CV={selection.split_predictor_ranks}, refit={model.predictor_rank_} "
+        "(samples_per_rank=5.0)"
+    )
+    print(f"Wrote PDF figures to {ANALYSIS_DIR}")
+
+
+# Rendering helpers follow the modeling workflow.
 
 
 def _plot_component_path(
@@ -51,7 +140,7 @@ def _plot_component_path(
         zorder=3,
     )
     axis.set_xlabel("Number of components")
-    axis.set_ylabel("Mean response-standardized CV-MSE (±1 SD)")
+    axis.set_ylabel("Standardized CV-MSE (±1 SD)")
     axis.set_title(r"Sugarcane $\Pi$-PLS component path")
     axis.set_xticks(path.n_components)
     upper = float(np.max(path.cv_mse_mean + path.cv_mse_std))
@@ -183,11 +272,13 @@ def _plot_prediction_diagnostics(
     )
     axes[0].set_xlim(identity_limits)
     axes[0].set_ylim(identity_limits)
+    axes[0].set_aspect("equal", adjustable="box")
     axes[0].set_xlabel("Observed response (standardized)")
-    axes[0].set_ylabel("Predicted response (standardized)")
+    cv_label = "Nested CV" if diagnostics.prediction_kind == "nested OOF predictions" else "CV"
+    axes[0].set_ylabel(f"{cv_label}-predicted response (standardized)")
 
     axes[1].axhline(0.0, linewidth=1.0, linestyle="--", color="0.35")
-    axes[1].set_xlabel("Predicted response (standardized)")
+    axes[1].set_xlabel(f"{cv_label}-predicted response (standardized)")
     axes[1].set_ylabel("Standardized residual")
 
     positions = np.arange(len(response_names))
@@ -196,12 +287,12 @@ def _plot_prediction_diagnostics(
     axes[2].set_xticks(positions)
     axes[2].set_xticklabels(response_names)
     axes[2].set_xlabel("Response")
-    axes[2].set_ylabel(r"Response-wise OOF $R^2$")
+    axes[2].set_ylabel(rf"Response-wise {cv_label} $R^2$")
     axes[2].set_ylim(*response_r2_ylim(diagnostics.response_r2))
     axes[0].legend()
     axes[1].legend()
     figure.suptitle(
-        rf"Sugarcane $\Pi$-PLS prediction diagnostics — {diagnostics.prediction_kind}"
+        rf"Sugarcane $\Pi$-PLS prediction diagnostics — {cv_label} predictions"
     )
     figure.savefig(output_path)
     plt.close(figure)
@@ -276,93 +367,6 @@ def _plot_coefficients(
     axis.legend(title="Response")
     figure.savefig(output_path)
     plt.close(figure)
-
-
-def main() -> None:
-    data = load_sugarcane()
-    X = data.X
-    Y = data.Y
-    wavelengths = np.asarray(data.feature_names, dtype=np.float64)
-    response_names = list(data.target_names)
-
-    # Use the more permissive EPV choice c=5 to regularize the spectral
-    # predictor subspace while retaining sufficient rank for this dataset.
-    # Predictor rank is fixed independently of the component-count choice.
-    search = PiPLSSearchCV(
-        predictor_rank_values="epv",
-        samples_per_predictor_rank=5.0,
-        cv=CV,
-    ).fit(X, Y)
-    path = search.component_path_
-    selection = search.select(n_components=CHOSEN_N_COMPONENTS)
-
-    # Inspect the same selection through the materialized validation splits.
-    report = search.oof_report(
-        X,
-        Y,
-        selection=selection,
-    )
-    oof_predictions = report.oof_predictions
-    diagnostics = prediction_diagnostics(
-        Y,
-        oof_predictions,
-        prediction_kind="selection-conditioned OOF predictions",
-    )
-
-    # Refit the accepted selection on all development observations.
-    model = search.refit(
-        X,
-        Y,
-        selection=selection,
-    )
-
-    # Calculate fitted-model inspection results.
-    factors = pipls_display_factors(model.decomposition_)
-    structure = latent_structure(model)
-
-    # Render the final reports from completed public result objects.
-    _plot_component_path(
-        path,
-        selection,
-        ANALYSIS_DIR / "component_path.pdf",
-    )
-    _plot_pipls_factors(
-        factors,
-        wavelengths,
-        response_names,
-        selected_n_components=selection.n_components,
-        selected_predictor_rank=selection.predictor_rank,
-        output_path=ANALYSIS_DIR / "pipls_factors.pdf",
-    )
-    _plot_prediction_diagnostics(
-        diagnostics,
-        response_names,
-        ANALYSIS_DIR / "prediction_diagnostics.pdf",
-    )
-    _plot_latent_structure(
-        structure,
-        wavelengths,
-        response_names,
-        ANALYSIS_DIR / "latent_structure.pdf",
-    )
-    _plot_coefficients(
-        structure,
-        wavelengths,
-        response_names,
-        ANALYSIS_DIR / "coefficients.pdf",
-    )
-
-    print(f"X shape: {X.shape}; Y shape: {Y.shape}")
-    print(
-        "Selected Π-PLS: "
-        f"n_components={model.n_components}, predictor_rank={selection.predictor_rank}"
-    )
-    print(
-        "EPV-fixed predictor rank: "
-        f"r_pi={selection.predictor_rank} "
-        "(samples_per_predictor_rank=5.0)"
-    )
-    print(f"Wrote PDF figures to {ANALYSIS_DIR}")
 
 
 if __name__ == "__main__":

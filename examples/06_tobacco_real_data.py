@@ -8,7 +8,7 @@ from _support.metric_plotting import response_r2_ylim
 from matplotlib.backends.backend_pdf import PdfPages
 from matplotlib.ticker import MaxNLocator
 from numpy.typing import NDArray
-from sklearn.model_selection import KFold
+from sklearn.model_selection import KFold, cross_validate
 
 from pipls import PiPLSRegression, PiPLSSearchCV
 from pipls.component_path import (
@@ -27,6 +27,9 @@ from pipls.inspection import (
     pipls_display_factors,
     prediction_diagnostics,
 )
+from pipls.metrics import neg_response_standardized_mse
+from pipls.selection import CVRank, FixedRank, MinimumCVMSE
+from pipls.validation import PiPLSOOFReport
 
 ANALYSIS_DIR = Path(__file__).resolve().parent / "results" / "tobacco_post_analysis"
 DISPLAY_COMPONENT_COUNT = 4
@@ -34,6 +37,152 @@ RESPONSES_PER_PAGE = 5
 PREDICTOR_RANK_RELATIVE_TOLERANCE = 0.20
 COMPONENT_RELATIVE_TOLERANCE = 0.20
 CV = KFold(n_splits=5, shuffle=True, random_state=0)
+
+
+def main() -> None:
+    data = load_tobacco()
+    X = data.X
+    Y = data.Y
+    wavenumbers = np.asarray(data.feature_names, dtype=np.float64)
+    response_names = list(data.target_names)
+    response_pages = tuple(
+        tuple(range(start, min(start + RESPONSES_PER_PAGE, len(response_names))))
+        for start in range(0, len(response_names), RESPONSES_PER_PAGE)
+    )
+
+    # Optimize predictor rank, but use a 20% tolerance to prefer a smaller
+    # spectral subspace when its CV performance remains close to the conditional
+    # optimum. Component-count parsimony is configured separately.
+    search = PiPLSSearchCV(
+        estimator=PiPLSRegression(
+            n_components=1,
+            rank_selection=FixedRank(1),
+            svd_solver="full",
+        ),
+        rank_selection=CVRank(
+            search_method="adaptive",
+            relative_tolerance=PREDICTOR_RANK_RELATIVE_TOLERANCE,
+        ),
+        component_selection=MinimumCVMSE(relative_tolerance=COMPONENT_RELATIVE_TOLERANCE),
+        n_jobs=4,
+        cv=CV,
+    )
+    search.fit(X, Y)
+    path = search.component_path_
+    selection = search.selection_
+    rank_profile = search.predictor_rank_profile(selection.n_components)
+
+    # Reuse search splits for inexpensive, selection-conditioned CV diagnostics.
+    model = search.best_estimator_
+    results = cross_validate(
+        model, X, Y, cv=search.cv_splits_, n_jobs=search.n_jobs,
+        scoring=neg_response_standardized_mse,
+        return_estimator=True, return_indices=True, error_score="raise",
+    )
+    conditional = PiPLSOOFReport.from_cv_results(results, X, Y)
+    del results
+    minimum = selection.reference_minimum
+    component_cv_mse_threshold = selection.cv_mse_threshold
+    component_relative_tolerance = selection.relative_tolerance
+    predictor_rank_evidence = rank_profile.predictor_rank_evidence
+    if (
+        minimum is None
+        or component_cv_mse_threshold is None
+        or component_relative_tolerance is None
+        or predictor_rank_evidence is None
+    ):
+        raise RuntimeError("The tolerance selections lack their reference evidence.")
+    predictor_rank_cv_mse_threshold = -predictor_rank_evidence.score_threshold
+    predictor_rank_reference = rank_profile.reference_selection
+    predictor_rank_selection = rank_profile.selection
+    display_components = tuple(
+        range(min(DISPLAY_COMPONENT_COUNT, selection.n_components))
+    )
+    oof_predictions = conditional.oof_predictions
+    diagnostics = prediction_diagnostics(
+        Y,
+        oof_predictions,
+        prediction_kind="selection-conditioned OOF predictions",
+    )
+
+    # Calculate immutable fitted-model inspection results.
+    factors = pipls_display_factors(model.decomposition_)
+    structure = latent_structure(model)
+    observations = observation_diagnostics(model, X)
+
+    # Render the final reports from completed public result objects.
+    _plot_component_path(
+        path,
+        minimum,
+        selection,
+        cv_mse_threshold=component_cv_mse_threshold,
+        component_relative_tolerance=component_relative_tolerance,
+        output_path=ANALYSIS_DIR / "component_path.pdf",
+    )
+    _plot_predictor_rank_profile(
+        rank_profile,
+        cv_mse_threshold=predictor_rank_cv_mse_threshold,
+        predictor_rank_relative_tolerance=(
+            predictor_rank_evidence.relative_tolerance
+        ),
+        output_path=ANALYSIS_DIR / "predictor_rank_profile.pdf",
+    )
+    _plot_pipls_factors(
+        factors,
+        wavenumbers,
+        response_names,
+        selected_n_components=selection.n_components,
+        selected_predictor_rank=selection.predictor_rank,
+        output_path=ANALYSIS_DIR / "pipls_factors.pdf",
+    )
+    _write_prediction_diagnostics_report(
+        diagnostics,
+        response_names,
+        response_pages,
+        ANALYSIS_DIR / "prediction_diagnostics.pdf",
+    )
+    _plot_latent_structure(
+        structure,
+        observations,
+        wavenumbers,
+        response_names,
+        display_components,
+        selected_n_components=selection.n_components,
+        output_path=ANALYSIS_DIR / "latent_structure.pdf",
+    )
+    _write_coefficients_report(
+        structure,
+        wavenumbers,
+        response_names,
+        response_pages,
+        ANALYSIS_DIR / "coefficients.pdf",
+    )
+
+    print(f"X shape: {X.shape}; Y shape: {Y.shape}")
+    print(f"Selection-conditioned CV-MSE: {conditional.mean_fold_mse:.3f}")
+    print(
+        "Predictor-rank choice at "
+        f"n_components={selection.n_components}: "
+        f"exact optimum r_pi={predictor_rank_reference.predictor_rank}, "
+        f"{100.0 * predictor_rank_evidence.relative_tolerance:.0f}% "
+        f"retained r_pi={predictor_rank_selection.predictor_rank}, "
+        f"CV-MSE threshold={predictor_rank_cv_mse_threshold:.6g}"
+    )
+    print(
+        "Component-count choice on the conditioned path: "
+        f"exact minimum h={minimum.n_components}, "
+        f"{100.0 * component_relative_tolerance:.0f}% "
+        f"retained h={selection.n_components}, "
+        f"CV-MSE threshold={component_cv_mse_threshold:.6g}"
+    )
+    print(
+        "Final Π-PLS model: "
+        f"n_components={model.n_components}, predictor_rank={selection.predictor_rank}"
+    )
+    print(f"Wrote PDF figures to {ANALYSIS_DIR}")
+
+
+# Rendering helpers follow the modeling workflow.
 
 
 def _plot_component_path(
@@ -93,7 +242,7 @@ def _plot_component_path(
         zorder=3,
     )
     axis.set_xlabel("Number of components")
-    axis.set_ylabel("Mean response-standardized CV-MSE (±1 SD)")
+    axis.set_ylabel("Standardized CV-MSE (±1 SD)")
     axis.set_title(r"Tobacco $\Pi$-PLS component path")
     axis.set_xticks(path.n_components)
     upper = max(
@@ -159,13 +308,17 @@ def _plot_predictor_rank_profile(
         zorder=3,
     )
     axis.set_xlabel("Predictor rank")
-    axis.set_ylabel("Mean response-standardized CV-MSE (±1 SD)")
+    axis.set_ylabel("Standardized CV-MSE (±1 SD)")
     axis.set_title(
         rf"Tobacco $\Pi$-PLS predictor-rank profile at "
         f"{profile.n_components} components"
     )
     axis.xaxis.set_major_locator(MaxNLocator(nbins=8, integer=True))
-    axis.set_ylim(bottom=0.0)
+    upper = max(
+        float(np.max(profile.cv_mse_mean + profile.cv_mse_std)),
+        float(cv_mse_threshold),
+    )
+    axis.set_ylim(0.0, max(1.0, 1.05 * upper))
     axis.grid(axis="y", alpha=0.25)
     axis.legend()
     figure.savefig(output_path)
@@ -296,10 +449,14 @@ def _write_prediction_diagnostics_report(
             )
             axes[0].set_xlim(identity_limits)
             axes[0].set_ylim(identity_limits)
+            axes[0].set_aspect("equal", adjustable="box")
             axes[0].set_xlabel("Observed response (standardized)")
-            axes[0].set_ylabel("Predicted response (standardized)")
+            cv_label = (
+                "Nested CV" if diagnostics.prediction_kind == "nested OOF predictions" else "CV"
+            )
+            axes[0].set_ylabel(f"{cv_label}-predicted response (standardized)")
             axes[1].axhline(0.0, linewidth=1.0, linestyle="--", color="0.35")
-            axes[1].set_xlabel("Predicted response (standardized)")
+            axes[1].set_xlabel(f"{cv_label}-predicted response (standardized)")
             axes[1].set_ylabel("Standardized residual")
             positions = np.arange(len(responses))
             page_response_r2 = diagnostics.response_r2[response_array]
@@ -312,7 +469,7 @@ def _write_prediction_diagnostics_report(
                 ha="right",
             )
             axes[2].set_xlabel("Response")
-            axes[2].set_ylabel(r"Response-wise OOF $R^2$")
+            axes[2].set_ylabel(rf"Response-wise {cv_label} $R^2$")
             axes[2].set_ylim(*response_r2_ylim(page_response_r2))
             if len(responses) > 1:
                 axes[0].legend()
@@ -320,7 +477,7 @@ def _write_prediction_diagnostics_report(
             figure.suptitle(
                 rf"Tobacco $\Pi$-PLS prediction diagnostics — "
                 f"response page {page_number}/{len(response_pages)} — "
-                f"{diagnostics.prediction_kind}"
+                f"{cv_label} predictions"
             )
             report.savefig(figure)
             plt.close(figure)
@@ -433,145 +590,6 @@ def _write_coefficients_report(
             axis.legend(title="Response")
             report.savefig(figure)
             plt.close(figure)
-
-
-def main() -> None:
-    data = load_tobacco()
-    X = data.X
-    Y = data.Y
-    wavenumbers = np.asarray(data.feature_names, dtype=np.float64)
-    response_names = list(data.target_names)
-    response_pages = tuple(
-        tuple(range(start, min(start + RESPONSES_PER_PAGE, len(response_names))))
-        for start in range(0, len(response_names), RESPONSES_PER_PAGE)
-    )
-
-    # Optimize predictor rank, but use a 20% tolerance to prefer a smaller
-    # spectral subspace when its CV performance remains close to the conditional
-    # optimum. Component-count parsimony is applied separately below.
-    search = PiPLSSearchCV(
-        estimator=PiPLSRegression(
-            n_components=1,
-            predictor_rank=1,
-            svd_solver="full",
-        ),
-        predictor_rank_relative_tolerance=PREDICTOR_RANK_RELATIVE_TOLERANCE,
-        search_method="adaptive",
-        # Bound parallelism to four workers for this expensive high-dimensional search.
-        # n_jobs changes execution only; the candidate domain and CV splits are unchanged.
-        n_jobs=4,
-        cv=CV,
-    ).fit(X, Y)
-    path = search.component_path_
-    selection = search.select(
-        rule="minimum_cv_mse",
-        relative_tolerance=COMPONENT_RELATIVE_TOLERANCE,
-    )
-    rank_profile = search.predictor_rank_profile(selection.n_components)
-
-    # Inspect the same tolerance-derived selection before final full-data fitting.
-    report = search.oof_report(X, Y, selection=selection)
-    minimum = selection.reference_minimum
-    component_cv_mse_threshold = selection.cv_mse_threshold
-    component_relative_tolerance = selection.relative_tolerance
-    predictor_rank_evidence = rank_profile.predictor_rank_evidence
-    if (
-        minimum is None
-        or component_cv_mse_threshold is None
-        or component_relative_tolerance is None
-        or predictor_rank_evidence is None
-    ):
-        raise RuntimeError("The tolerance selections lack their reference evidence.")
-    predictor_rank_cv_mse_threshold = -predictor_rank_evidence.score_threshold
-    predictor_rank_reference = rank_profile.reference_selection
-    predictor_rank_selection = rank_profile.selection
-    display_components = tuple(
-        range(min(DISPLAY_COMPONENT_COUNT, selection.n_components))
-    )
-    oof_predictions = report.oof_predictions
-    diagnostics = prediction_diagnostics(
-        Y,
-        oof_predictions,
-        prediction_kind="selection-conditioned OOF predictions",
-    )
-
-    # Refit the accepted selection on all development observations.
-    model = search.refit(X, Y, selection=selection)
-
-    # Calculate immutable fitted-model inspection results.
-    factors = pipls_display_factors(model.decomposition_)
-    structure = latent_structure(model)
-    observations = observation_diagnostics(model, X)
-
-    # Render the final reports from completed public result objects.
-    _plot_component_path(
-        path,
-        minimum,
-        selection,
-        cv_mse_threshold=component_cv_mse_threshold,
-        component_relative_tolerance=component_relative_tolerance,
-        output_path=ANALYSIS_DIR / "component_path.pdf",
-    )
-    _plot_predictor_rank_profile(
-        rank_profile,
-        cv_mse_threshold=predictor_rank_cv_mse_threshold,
-        predictor_rank_relative_tolerance=(
-            predictor_rank_evidence.relative_tolerance
-        ),
-        output_path=ANALYSIS_DIR / "predictor_rank_profile.pdf",
-    )
-    _plot_pipls_factors(
-        factors,
-        wavenumbers,
-        response_names,
-        selected_n_components=selection.n_components,
-        selected_predictor_rank=selection.predictor_rank,
-        output_path=ANALYSIS_DIR / "pipls_factors.pdf",
-    )
-    _write_prediction_diagnostics_report(
-        diagnostics,
-        response_names,
-        response_pages,
-        ANALYSIS_DIR / "prediction_diagnostics.pdf",
-    )
-    _plot_latent_structure(
-        structure,
-        observations,
-        wavenumbers,
-        response_names,
-        display_components,
-        selected_n_components=selection.n_components,
-        output_path=ANALYSIS_DIR / "latent_structure.pdf",
-    )
-    _write_coefficients_report(
-        structure,
-        wavenumbers,
-        response_names,
-        response_pages,
-        ANALYSIS_DIR / "coefficients.pdf",
-    )
-
-    print(f"X shape: {X.shape}; Y shape: {Y.shape}")
-    print(
-        "Predictor-rank choice at "
-        f"n_components={selection.n_components}: "
-        f"exact optimum r_pi={predictor_rank_reference.predictor_rank}, "
-        f"{100.0 * predictor_rank_evidence.relative_tolerance:.0f}% "
-        f"retained r_pi={predictor_rank_selection.predictor_rank}, "
-        f"CV-MSE threshold={predictor_rank_cv_mse_threshold:.6g}"
-    )
-    print(
-        "Component-count choice on the conditioned path: "
-        f"exact minimum h={minimum.n_components}, "
-        f"{100.0 * component_relative_tolerance:.0f}% "
-        f"retained h={selection.n_components}, "
-        f"CV-MSE threshold={component_cv_mse_threshold:.6g}"
-    )
-    print(
-        "Final Π-PLS model: "
-        f"n_components={model.n_components}, predictor_rank={selection.predictor_rank}"
-    )
-    print(f"Wrote PDF figures to {ANALYSIS_DIR}")
 
 
 if __name__ == "__main__":

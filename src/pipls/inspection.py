@@ -12,6 +12,7 @@ from sklearn.utils.validation import check_is_fitted
 
 from ._result_validation import _read_only_float_array, _read_only_int_array
 from .decomposition import PiPLSDecomposition
+from .metrics import _range_normalized_column_mean
 
 FloatArray = NDArray[np.float64]
 IntArray = NDArray[np.intp]
@@ -19,9 +20,15 @@ PredictionKind: TypeAlias = Literal[
     "fitted values",
     "fixed-parameter OOF predictions",
     "selection-conditioned OOF predictions",
+    "nested OOF predictions",
     "external test predictions",
 ]
-"""Provenance label attached to prediction diagnostics."""
+"""Provenance label attached to prediction diagnostics.
+
+Display fitted values as fitted responses, ordinary OOF predictions as CV-predicted
+responses, nested OOF predictions as nested CV-predicted responses, and external
+test predictions as predicted responses. OOF does not imply selection independence.
+"""
 
 
 class _LatentStructureModel(Protocol):
@@ -50,6 +57,7 @@ _PREDICTION_KINDS: tuple[PredictionKind, ...] = (
     "fitted values",
     "fixed-parameter OOF predictions",
     "selection-conditioned OOF predictions",
+    "nested OOF predictions",
     "external test predictions",
 )
 _PREDICTION_KIND_SET = frozenset(_PREDICTION_KINDS)
@@ -335,7 +343,7 @@ class PredictionDiagnostics:
     All response matrices are two-dimensional, including single-response input.
     Centers and sample standard deviations are estimated from ``observed`` and
     applied unchanged to ``predicted``. Diagnostic arrays are derived once from
-    the independent observed and predicted values and stored read-only.
+    the supplied observed responses and model outputs and stored read-only.
 
     Attributes
     ----------
@@ -345,7 +353,7 @@ class PredictionDiagnostics:
     observed_standardized : ndarray of shape (n_samples, n_targets)
         Standardized observed responses.
     predicted_standardized : ndarray of shape (n_samples, n_targets)
-        Standardized predicted responses.
+        Standardized model outputs (fitted or predicted, according to provenance).
     residual_standardized : ndarray of shape (n_samples, n_targets)
         Standardized residuals.
     response_centers, response_scales : ndarray of shape (n_targets,)
@@ -800,7 +808,7 @@ def prediction_diagnostics(
     Parameters
     ----------
     y_true, y_pred : array-like of shape (n_samples,) or (n_samples, n_targets)
-        Aligned observed and predicted responses.
+        Aligned observed responses and model outputs (fitted or predicted).
     prediction_kind : PredictionKind
         Explicit provenance label for the predictions.
 
@@ -914,13 +922,7 @@ def _finite_divide(numerator: ArrayLike, denominator: ArrayLike, *, name: str) -
 
 
 def _safe_column_mean(values: FloatArray, *, name: str) -> FloatArray:
-    scales = np.max(np.abs(values), axis=0)
-    means = np.zeros(values.shape[1], dtype=np.float64)
-    nonzero = scales > 0.0
-    if np.any(nonzero):
-        normalized = values[:, nonzero] / scales[nonzero]
-        means[nonzero] = np.mean(normalized, axis=0) * scales[nonzero]
-    return _finite_derived_array(means, name=name)
+    return _finite_derived_array(_range_normalized_column_mean(values), name=name)
 
 
 def _safe_sample_scales(

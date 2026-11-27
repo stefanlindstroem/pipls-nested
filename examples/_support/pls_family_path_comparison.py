@@ -11,6 +11,7 @@ from numpy.typing import ArrayLike, NDArray
 from sklearn.model_selection import KFold
 
 from pipls import PiPLSRegression, PiPLSSearchCV
+from pipls.selection import CVRank, FixedRank
 
 from .pls_component_path import PLSComponentPath, evaluate_pls_component_path
 
@@ -59,30 +60,35 @@ def make_pipls_search(
 
     estimator = PiPLSRegression(
         n_components=1,
-        predictor_rank=1,
+        rank_selection=FixedRank(1),
         response_subspace=response_subspace,
         svd_solver="full" if case == "tobacco" else "auto",
     )
     if case == "pulp":
-        return PiPLSSearchCV(estimator=estimator, cv=cv_splits)
+        return PiPLSSearchCV(
+            estimator=estimator, cv=cv_splits, rank_selection=CVRank(), refit=False
+        )
     if case == SYNTHETIC_STRESS_CASE:
         return PiPLSSearchCV(
+            refit=False,
             estimator=estimator,
-            search_method="exhaustive",
+            rank_selection=CVRank(),
             cv=cv_splits,
         )
     if case == "sugarcane":
         return PiPLSSearchCV(
+            refit=False,
             estimator=estimator,
-            search_method="adaptive",
+            rank_selection=CVRank(search_method="adaptive"),
             cv=cv_splits,
         )
     if case == "tobacco":
         # Keep Tobacco parallelism bounded because the high-dimensional spectral
         # comparison is expensive and each worker also performs matrix operations.
         return PiPLSSearchCV(
+            refit=False,
             estimator=estimator,
-            search_method="adaptive",
+            rank_selection=CVRank(search_method="adaptive"),
             n_jobs=4,
             cv=cv_splits,
         )

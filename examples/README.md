@@ -15,13 +15,14 @@ The examples are arranged by user task rather than by implementation complexity.
 script is self-contained: it explains its data, purpose, and printed or written results without
 assuming familiarity with a publication. Start with the package-owned Pulp quick start, then move
 to synthetic data, explicit comparison, or the complete real-data workflows. The complete
-workflows are intentionally more extensive than ordinary estimator use.
+workflows are intentionally more extensive than ordinary estimator use. Read their modeling
+sections first; the longer Matplotlib rendering sections follow.
 
 ## Start here
 
 - `01_pulp_quick_start.py`: the shortest installed-data workflow. It loads Pulp through
   `load_pulp()`, evaluates the default component path, applies the minimum-CV-MSE rule through
-  `refit()`, and combines all standardized observed and fitted responses in one plot. The plotted
+  automatic refitting, and combines all standardized observed and fitted responses in one plot. The plotted
   values describe full-data calibration fit, not OOF validation.
 - `02_synthetic_path_selection.py`: the short manual-selection workflow. It generates independent
   synthetic train/test data, evaluates and first inspects the unselected component path, chooses a
@@ -39,8 +40,7 @@ PYTHONPATH=src MPLBACKEND=Agg python examples/01_pulp_quick_start.py
 The script writes `examples/results/pulp_quick_start.pdf`. The package loader provides the
 matrices and documentary labels, while the plot uses only the standardized numerical diagnostics.
 
-Example 01 intentionally uses the default `cv=5` to keep the first complete search and refit in one
-expression. Maintained analytical examples that use one ordinary five-fold regression partition
+Example 01 intentionally uses the default `cv=5` to keep the first complete search and refit simple. Maintained analytical examples that use one ordinary five-fold regression partition
 construct `KFold(n_splits=5, shuffle=True, random_state=0)` explicitly. Example 04 instead uses
 `RepeatedKFold(n_splits=5, n_repeats=10, random_state=0)` for the complete Pulp analysis. The fixed
 seed makes these analyses reproducible while preventing row order from defining the folds.
@@ -63,37 +63,28 @@ Grouped and temporal validation require application-specific sampling semantics 
 
 ## Complete Pi-PLS reference workflows
 
-- `04_pulp_real_data.py`: the direct canonical tutorial analysis. It evaluates the repeated-CV path,
-  first inspects the unselected component path, creates the declared three-component selection,
-  inspects its selected path and rank evidence, diagnoses the accepted selection with
-  selection-conditioned OOF predictions, refits the exact same selection, orients the displayed
-  factors so the tensile-index response is positive,
-  and writes ten final PDF figures directly from in-memory results.
-- `05_sugarcane_real_data.py`: the direct spectral reference workflow. It fixes predictor rank with
-  the EPV policy at `samples_per_predictor_rank=5.0` to regularize the retained wavelength subspace,
-  keeps component count as a separate manual choice, computes an OOF report, refits that selection,
-  and writes five wavelength-aware final PDF figures. See the
-  [EPV policy](../docs/path_selection.md#epv-policy).
-- `06_tobacco_real_data.py`: adaptive Π-PLS predictor-rank scanning with explicit full predictor
-  SVD and two separately named 20% relative tolerances. The search constructor applies the
-  predictor-rank tolerance independently at each component count; `search.select()` then applies the
-  component-count tolerance to the conditioned path. The workflow obtains exact and retained rank
-  evidence, the component-path reference minimum, and a selection-conditioned OOF report before it
-  refits the same selection and renders both thresholds, decreasing-wavenumber spectral displays,
-  deterministic response pagination, and raw observation diagnostics through caller-owned PDFs.
-  See the [selection rules](../docs/path_selection.md#search-owned-selection-rules).
+- `04_pulp_real_data.py`: showcase exhaustive predictor-rank search, manual component
+  selection, nested CV diagnostics, and full-data model interpretation.
+  Nested assessment fixes the prescribed component count and repeats rank
+  selection within each outer training partition. Factors use TI-positive orientation.
+- `05_sugarcane_real_data.py`: fit-local EPV(5), automatic minimum-CV-MSE component
+  selection, selection-conditioned CV, and wavelength-aware interpretation.
+- `06_tobacco_real_data.py`: adaptive `CVRank` with full predictor SVD and separate 20%
+  rank and component tolerances, with selection-conditioned CV diagnostics. The full-data search supplies the rank and component threshold
+  figures, spectral interpretation, response pagination and observation diagnostics.
 
-These are application analyses rather than introductory snippets. Pulp, Sugarcane, and Tobacco
-inspect the component path, create one immutable selection, inspect its selected path and optional
-conditional rank evidence, diagnose the accepted row with OOF predictions when useful, refit the
-same row on all observations, calculate immutable fitted-model inspection results, and only then
-compose figures. Sugarcane fixes predictor rank through EPV before the manual
-component-count choice; Tobacco instead uses two explicit 20% relative-tolerance decisions.
+Both spectral examples use one shuffled five-fold partition (seed 0) and reuse the stored
+search splits for inexpensive, selection-conditioned CV diagnostics. These diagnostics are not
+independent post-selection assessments. See the [EPV policy](../docs/path_selection.md#epv-policy)
+and [selection rules](../docs/path_selection.md#search-owned-selection-rules).
 Sugarcane writes `component_path.pdf`, `pipls_factors.pdf`, `latent_structure.pdf`,
 `coefficients.pdf`, and `prediction_diagnostics.pdf`. Tobacco writes those five figures plus
-`predictor_rank_profile.pdf`. Pulp writes those six figure types plus
-`selected_component_path.pdf`, `final_fit_observed_vs_predicted.pdf`,
-`final_fit_r2.pdf`, and `final_fit_residual_distribution.pdf`. For Tobacco,
+`predictor_rank_profile.pdf`. Pulp writes nine representative, single-chart PDFs:
+`search_domain.pdf`, `component_path.pdf`, `selected_component_path.pdf`,
+`predictor_rank_profile.pdf`, `observed_vs_predicted.pdf`, `oof_response_r2.pdf`,
+`biplot.pdf`, `predictor_directions.pdf`, and `weighted_response_directions.pdf`.
+The [Pulp tutorial](../docs/tutorials/pulp.md) retains extended residual and calibration
+illustrations. For Tobacco,
 `prediction_diagnostics.pdf` and `coefficients.pdf` each contain three source-order response pages.
 `make examples` runs every numbered example in filename order, including the slower real-data
 workflows and the four-case three-way PLS-family comparison. It remains separate from `make check`.
@@ -132,35 +123,19 @@ system, or other domain metadata. The package inspection API does not invent sci
 names.
 
 Example 03 keeps both Π-PLS response-policy paths and the ordinary-PLS path in memory and creates
-the three overlaid comparison figures directly. Sugarcane demonstrates the complete manual-analysis
-workflow with an explicitly regularized predictor subspace:
+three overlaid comparison paths per dataset. It does not select a final model or estimate
+post-selection performance. Example 02 instead uses an independent test partition after manual
+selection on the training data alone.
 
-1. `PiPLSSearchCV(predictor_rank_values="epv", samples_per_predictor_rank=5.0, cv=CV).fit(X, Y)`
-   fixes $r_\pi$ by the EPV policy while evaluating the component path.
-2. `component_path_` provides the evidence used to choose a component count separately from the
-   fixed predictor rank.
-3. `selection = search.select(n_components=CHOSEN_N_COMPONENTS)` records that choice as one complete
-   immutable row without fitting.
-4. `oof_report(...)` and `prediction_diagnostics()` diagnose that accepted row with
-   selection-conditioned predictions, using response-wise OOF $R^2$ as the visible scalar
-   prediction diagnostic.
-5. `search.refit(X, Y, selection=selection)` fits the accepted component-count and predictor-rank
-   pair on all observations and records it as `model.selection_`.
-6. `pipls_display_factors()` and `latent_structure()` return immutable fitted-model results.
-7. The script renders the component path, latent structure, prediction diagnostics, factors, and
-   coefficients with Matplotlib and saves the five final figures itself.
+Pulp is the canonical exploratory tutorial workflow. It uses exhaustive search, manual component
+selection, repeated nested CV and final refitting, with ten repeated five-fold inner and outer
+partitions. Nested assessment repeats only predictor-rank selection at the manually prescribed
+count and does not remove bias from a count chosen using the full dataset.
 
-See the [EPV policy](../docs/path_selection.md#epv-policy) and
-[Interpretation of $r_\pi$ and $h$](../docs/theory.md#interpretation-of-the-ranks) for why these are
-distinct complexity controls.
-
-Pulp is the canonical tutorial workflow. Example 04 follows the same ordering, with
-`oof_report()` averaging ten predictions per observation across the 50 stored splits before the
-same selection is refitted. Tobacco applies `search.select(rule="minimum_cv_mse",
-relative_tolerance=0.20)` to the conditioned path. That selection supplies the exact reference
-minimum, resolved tolerance, threshold, and component count used by both the rank-profile and
-component-path figures; the same object is then passed to OOF reporting and final refitting.
-Tobacco owns its full-SVD configuration, response pagination, and multipage PDF output visibly.
+The spectral examples instead fit a final model with `search.fit(X, Y)` and use
+native `cross_validate(search.best_estimator_, X, Y, cv=search.cv_splits_, ...)` for selection-conditioned
+CV diagnostics. EPV rank is resolved independently in each fit, whereas Tobacco retains the
+selected integer rank and component count. See the [OOF diagnostics contract](../docs/oof_diagnostics.md).
 
 Full-data factor, score, loading, and coefficient figures are interpretive. Prediction and residual
 figures retain explicit provenance. Numbered examples render their figures directly from in-memory

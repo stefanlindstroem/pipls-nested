@@ -3,8 +3,8 @@
 `pipls` is a Python package for the multivariate linear regression model panoramic partial least squares (Π-PLS), where Π stands for the Greek πανοραμικός (“panoramic”).
 For routine modeling, Π-PLS can be used much like ordinary PLS: choose a component count, fit
 and predict, inspect latent scores and loadings, examine regression coefficients, and assess
-observed-versus-predicted values and residuals. The package exposes those familiar PLS-family
-analysis quantities together with the additional Π-PLS-specific paired-direction
+observed responses versus fitted or predicted responses, and residuals. The package exposes those
+familiar PLS-family analysis quantities together with the additional Π-PLS-specific paired-direction
 factorization.
 
 ## Why use Π-PLS?
@@ -52,7 +52,7 @@ Install the plotting dependencies used by the examples and tutorials with
 ## Leakage-safe modeling and validation
 
 Cross-validation fits learned preprocessing inside each training fold. Candidate selection,
-selection-conditioned out-of-fold diagnostics, final full-data refitting, and independent
+selection-conditioned CV diagnostics, final full-data refitting, and independent
 post-selection assessment are kept distinct: use nested cross-validation or an independent test set
 when an independent performance estimate is required. See [Path and selection](path_selection.md)
 and [OOF diagnostics](oof_diagnostics.md) for the complete contracts.
@@ -68,7 +68,7 @@ from pipls import PiPLSSearchCV
 from pipls.datasets import load_pulp
 
 X, Y = load_pulp(return_X_y=True)
-model = PiPLSSearchCV().fit(X, Y).refit(X, Y, rule="minimum_cv_mse")
+model = PiPLSSearchCV().fit(X, Y).best_estimator_
 Y_fitted = model.predict(X)
 ```
 
@@ -83,6 +83,5 @@ path, choose a paired-mode count and create one selection, inspect the selected 
 predictor rank, refit that exact row, and predict an independent test set.
 
 Continue with [Pulp: a complete Π-PLS workflow](tutorials/pulp.md) for real-data loading,
-selection-conditioned out-of-fold (OOF) inspection before final refitting, immutable inspection results, and
-representative interpretation of standard PLS-family plots and Π-PLS-specific plots.
+exhaustive search, manual component selection, nested CV assessment, separate final-model fitting, and representative interpretation of standard PLS-family plots and Π-PLS-specific plots.
 

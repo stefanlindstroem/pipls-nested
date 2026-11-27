@@ -6,12 +6,12 @@ these pages come directly from the public NumPy-style docstrings.
 
 ## Estimators
 
-- [`PiPLSRegression`](regression.md) fits one explicit $(h,r_\pi)$ pair and documents its fitted
+- [`PiPLSRegression`](regression.md) fits a prescribed component count with a fixed or fit-local EPV rank and documents its fitted
   decomposition and direct-fit support warning.
 - [`PiPLSSearchCV`](path.md) evaluates admissible component-count/predictor-rank candidates and
   exposes explicit selection, OOF reporting, and refitting operations.
 
-For Π-PLS, `n_components` is the number of paired latent modes $h$, while `predictor_rank` is the
+For Π-PLS, `n_components` is the number of paired latent modes $h$, while `predictor_rank_` is the
 retained predictor-subspace dimension $r_\pi$. Their separate roles are defined under
 [Interpretation of the two rank controls](../theory.md#interpretation-of-the-ranks).
 

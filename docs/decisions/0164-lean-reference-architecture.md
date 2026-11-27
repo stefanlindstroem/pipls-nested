@@ -55,7 +55,7 @@ this fixed-estimator reference unless a later API change gives them a clearer ow
 
 **PiPLSSearchCV** answers how the search estimator is configured and what its explicit post-fit
 lifecycle exposes. Generated `PiPLSSearchCV` documentation appears near the start. The page may
-summarize `fit()`, `select()`, `oof_report()`, and `refit()` but does not retell the tutorial
+summarize `fit()`, `select()`, `oof_report()`, and `fit_selected()` but does not retell the tutorial
 workflow or duplicate detailed statistical selection rules.
 
 Decision 0165 now owns the boundary between **Path and selection** and **OOF diagnostics**. The

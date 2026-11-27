@@ -25,7 +25,7 @@ uniform weight. Candidate losses are the unweighted mean of split losses.
 its negative for scikit-learn scorer maximization. Both follow the `(estimator, X, y)` scorer
 signature and use the estimator's training-derived `response_scale_for_scoring_`.
 
-`PiPLSSearchCV.scoring` defaults to the stable string `"neg_response_standardized_mse"`, which
-resolves internally to the public `pipls.metrics.neg_response_standardized_mse` callable. Ordinary
-scikit-learn scorer names, scorer callables, and `None` remain supported. The stable string is a
-configuration/presentation choice only; it does not change the fold-local loss defined above.
+`PiPLSSearchCV.scoring` defaults to the public callable
+`pipls.metrics.neg_response_standardized_mse`. Ordinary scikit-learn scorer names, scorer
+callables, and `None` remain supported. The former package-specific string alias is removed
+by N21 (see [0168](0168-reference-implementation-cleanup.md)); the loss is unchanged.

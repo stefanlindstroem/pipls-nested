@@ -12,6 +12,12 @@ from numpy.typing import ArrayLike, NDArray
 from sklearn.metrics import r2_score
 from sklearn.model_selection import check_cv
 
+from ._result_validation import (
+    _as_index_array,
+    _validate_group_labels,
+    _validate_partition_separation,
+)
+
 FloatArray = NDArray[np.float64]
 IntArray = NDArray[np.intp]
 BoolArray = NDArray[np.bool_]
@@ -116,10 +122,12 @@ def _materialize_cv_splits(
             f"got {X_array.shape[0]} and {y_array.shape[0]}."
         )
 
-    splitter = check_cv(cv=cv, y=y_array, classifier=False)
+    group_array = _validate_group_labels(groups, n_samples=X_array.shape[0])
+
+    splitter = check_cv(cv=cv, y=y, classifier=False)
     raw_splits = cast(
         Iterable[tuple[ArrayLike, ArrayLike]],
-        splitter.split(X_array, y_array, groups),
+        splitter.split(X, y, groups),
     )
     splits: list[CVSplit] = []
     n_samples = int(X_array.shape[0])
@@ -134,12 +142,9 @@ def _materialize_cv_splits(
             name=f"validation indices for split {split_index}",
             n_samples=n_samples,
         )
-        if np.intersect1d(train_index, validation_index).size:
-            raise ValueError(f"Training and validation indices overlap in split {split_index}.")
-        train_index = np.array(train_index, dtype=np.intp, copy=True)
-        validation_index = np.array(validation_index, dtype=np.intp, copy=True)
-        train_index.setflags(write=False)
-        validation_index.setflags(write=False)
+        _validate_partition_separation(
+            train_index, validation_index, groups=group_array, context=f" in split {split_index}"
+        )
         splits.append((train_index, validation_index))
 
     if not splits:
@@ -503,22 +508,6 @@ def _rank_test_scores(
             group_reference = float(scores[index])
         ranks[index] = group_start + 1
     return ranks
-
-
-def _as_index_array(index: ArrayLike, *, name: str, n_samples: int) -> IntArray:
-    array = np.asarray(index)
-    if array.ndim != 1:
-        raise ValueError(f"{name} must be one-dimensional; got shape {array.shape}.")
-    if array.size == 0:
-        raise ValueError(f"{name} must not be empty.")
-    if array.dtype.kind not in "iu":
-        raise ValueError(f"{name} must contain integer indices.")
-    converted = np.asarray(array, dtype=np.intp)
-    if np.unique(converted).size != converted.size:
-        raise ValueError(f"{name} must not contain duplicate indices.")
-    if np.any(converted < 0) or np.any(converted >= n_samples):
-        raise ValueError(f"{name} contains an index outside [0, {n_samples}).")
-    return converted
 
 
 def _as_positive_float(value: Any, *, name: str) -> float:

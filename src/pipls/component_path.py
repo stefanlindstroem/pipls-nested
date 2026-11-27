@@ -24,6 +24,8 @@ __all__ = [
 
 FloatArray = NDArray[np.float64]
 IntArray = NDArray[np.intp]
+RankArray = IntArray | NDArray[np.object_]
+EPVParameters = tuple[float, int | None]
 SelectionRule = Literal["best_score", "minimum_cv_mse"]
 PredictorRankPolicy = Literal["optimized", "fixed", "epv"]
 
@@ -90,14 +92,14 @@ class PiPLSPredictorRankEvidence:
 
 @dataclass(frozen=True)
 class PiPLSSelection:
-    """Immutable Π-PLS selection for one evaluated pair of component count and predictor rank.
+    """Immutable Π-PLS selection for one evaluated model configuration.
 
     Attributes
     ----------
     n_components : int
         Evaluated number of paired latent modes.
-    predictor_rank : int
-        Predictor rank selected conditionally for ``n_components``.
+    predictor_rank : int or None
+        Configured integer rank, or None for a fit-local EPV candidate.
     predictor_rank_policy : {"optimized", "fixed", "epv"}
         Interpretation of the predictor-rank specification used by the path.
     mean_test_score : float
@@ -120,14 +122,22 @@ class PiPLSSelection:
     absolute_tolerance : float or None
         Resolved nonnegative absolute tolerance for ``rule="minimum_cv_mse"``;
         positive infinity disables the absolute cap.
+    component_candidates : tuple of int or None
+        Explicit subset of evaluated counts used for post-search selection; None
+        denotes the entire conditioned path.
     cv_mse_threshold : float or None
         Derived effective threshold for ``rule="minimum_cv_mse"``.
     predictor_rank_evidence : PiPLSPredictorRankEvidence or None
         Conditional predictor-rank reference and resolved tolerance provenance.
+    split_predictor_ranks : tuple of int or None
+        Realized integer ranks in the materialized validation-split order.
+    epv_parameters : tuple of (float, int or None) or None
+        Immutable (samples_per_rank, max_predictor_rank) configuration for a
+        fit-local EPV candidate, otherwise None.
     """
 
     n_components: int
-    predictor_rank: int
+    predictor_rank: int | None
     predictor_rank_policy: PredictorRankPolicy
     mean_test_score: float
     cv_mse_mean: float
@@ -138,6 +148,10 @@ class PiPLSSelection:
     relative_tolerance: float | None = None
     absolute_tolerance: float | None = None
     predictor_rank_evidence: PiPLSPredictorRankEvidence | None = None
+    split_predictor_ranks: tuple[int, ...] | None = None
+    epv_parameters: EPVParameters | None = None
+
+    component_candidates: tuple[int, ...] | None = None
 
     @property
     def cv_mse_threshold(self) -> float | None:
@@ -161,6 +175,21 @@ class PiPLSSelection:
             relative_tolerance,
             absolute_tolerance,
         )
+
+
+def _readonly_split_ranks(
+    ranks: IntArray | None, *, n_rows: int, n_splits: int
+) -> IntArray | None:
+    if ranks is None:
+        return None
+    result = _read_only_int_array(ranks, name="split_predictor_ranks", ndim=2)
+    if result.shape != (n_rows, n_splits) or np.any(result < 1):
+        raise ValueError("split_predictor_ranks must contain one positive rank per row and split.")
+    return result
+
+
+def _split_ranks_at_index(ranks: IntArray | None, index: int) -> tuple[int, ...] | None:
+    return None if ranks is None else tuple(int(rank) for rank in ranks[index])
 
 
 @dataclass(frozen=True)
@@ -195,6 +224,8 @@ class PiPLSPredictorRankProfile:
         Smallest evaluated tolerance-qualified conditional selection.
     predictor_rank_evidence : PiPLSPredictorRankEvidence or None
         Predictor-rank tolerance provenance for optimized policies.
+    split_predictor_ranks : ndarray or None
+        Row-by-split realized integer predictor ranks.
     """
 
     n_components: int
@@ -205,6 +236,7 @@ class PiPLSPredictorRankProfile:
     predictor_rank_policy: PredictorRankPolicy
     n_splits: int
     predictor_rank_evidence: PiPLSPredictorRankEvidence | None = None
+    split_predictor_ranks: IntArray | None = None
 
     def __post_init__(self) -> None:
         """Store defensive read-only copies of aligned numerical arrays."""
@@ -230,6 +262,16 @@ class PiPLSPredictorRankProfile:
             _read_only_float_array(self.cv_mse_std, name="cv_mse_std"),
         )
 
+        object.__setattr__(
+            self,
+            "split_predictor_ranks",
+            _readonly_split_ranks(
+                self.split_predictor_ranks,
+                n_rows=self.predictor_rank.size,
+                n_splits=self.n_splits,
+            ),
+        )
+
     @property
     def reference_selection(self) -> PiPLSSelection:
         """Return the exact configured-score reference optimum."""
@@ -245,6 +287,7 @@ class PiPLSPredictorRankProfile:
             cv_mse_mean=float(self.cv_mse_mean[index]),
             cv_mse_std=float(self.cv_mse_std[index]),
             n_splits=self.n_splits,
+            split_predictor_ranks=_split_ranks_at_index(self.split_predictor_ranks, index),
         )
 
     @property
@@ -272,6 +315,7 @@ class PiPLSPredictorRankProfile:
             cv_mse_std=float(self.cv_mse_std[index]),
             n_splits=self.n_splits,
             predictor_rank_evidence=evidence,
+            split_predictor_ranks=_split_ranks_at_index(self.split_predictor_ranks, index),
         )
 
     def __reduce__(self) -> tuple[type[PiPLSPredictorRankProfile], tuple[object, ...]]:
@@ -288,6 +332,7 @@ class PiPLSPredictorRankProfile:
                 self.predictor_rank_policy,
                 self.n_splits,
                 self.predictor_rank_evidence,
+                self.split_predictor_ranks,
             ),
         )
 
@@ -305,7 +350,8 @@ class PiPLSComponentPath:
     n_components : ndarray of shape (n_component_values,)
         Evaluated paired-mode counts in strictly ascending order.
     predictor_rank : ndarray of shape (n_component_values,)
-        Conditionally selected predictor rank for each paired-mode count.
+        Configured integer rank for each paired-mode count, or None entries
+        for fit-local EPV. Realized ranks are in ``split_predictor_ranks``.
     predictor_rank_policy : {"optimized", "fixed", "epv"}
         Predictor-rank policy shared by every path row.
     mean_test_score : ndarray of shape (n_component_values,)
@@ -319,16 +365,23 @@ class PiPLSComponentPath:
         Number of cross-validation splits shared by every path row.
     predictor_rank_evidence : tuple of PiPLSPredictorRankEvidence or None
         Row-aligned predictor-rank tolerance provenance for optimized policies.
+    split_predictor_ranks : ndarray or None
+        Row-by-split realized integer predictor ranks.
+    epv_parameters : tuple of (float, int or None) or None
+        Immutable (samples_per_rank, max_predictor_rank) configuration for
+        fit-local EPV, otherwise None.
     """
 
     n_components: IntArray
-    predictor_rank: IntArray
+    predictor_rank: RankArray
     predictor_rank_policy: PredictorRankPolicy
     mean_test_score: FloatArray
     cv_mse_mean: FloatArray
     cv_mse_std: FloatArray
     n_splits: int
     predictor_rank_evidence: tuple[PiPLSPredictorRankEvidence, ...] | None = None
+    split_predictor_ranks: IntArray | None = None
+    epv_parameters: EPVParameters | None = None
 
     def __post_init__(self) -> None:
         """Store defensive read-only copies of path arrays and evidence."""
@@ -338,10 +391,28 @@ class PiPLSComponentPath:
             "n_components",
             _read_only_int_array(self.n_components, name="n_components"),
         )
+        ranks: RankArray
+        if self.epv_parameters is None:
+            ranks = _read_only_int_array(self.predictor_rank, name="predictor_rank")
+        else:
+            ranks = np.array(self.predictor_rank, dtype=object, copy=True)
+            if (
+                self.predictor_rank_policy != "epv"
+                or ranks.shape != self.n_components.shape
+                or any(rank is not None for rank in ranks)
+                or self.split_predictor_ranks is None
+            ):
+                raise ValueError("Fit-local EPV paths require None ranks and split rank evidence.")
+            ranks.setflags(write=False)
+        object.__setattr__(self, "predictor_rank", ranks)
         object.__setattr__(
             self,
-            "predictor_rank",
-            _read_only_int_array(self.predictor_rank, name="predictor_rank"),
+            "split_predictor_ranks",
+            _readonly_split_ranks(
+                self.split_predictor_ranks,
+                n_rows=self.n_components.size,
+                n_splits=self.n_splits,
+            ),
         )
         object.__setattr__(
             self,
@@ -376,6 +447,8 @@ class PiPLSComponentPath:
                 self.cv_mse_std,
                 self.n_splits,
                 self.predictor_rank_evidence,
+                self.split_predictor_ranks,
+                self.epv_parameters,
             ),
         )
 
@@ -384,12 +457,16 @@ class PiPLSComponentPath:
 
         return PiPLSSelection(
             n_components=int(self.n_components[index]),
-            predictor_rank=int(self.predictor_rank[index]),
+            predictor_rank=(
+                int(self.predictor_rank[index]) if self.epv_parameters is None else None
+            ),
             predictor_rank_policy=self.predictor_rank_policy,
             mean_test_score=float(self.mean_test_score[index]),
             cv_mse_mean=float(self.cv_mse_mean[index]),
             cv_mse_std=float(self.cv_mse_std[index]),
             n_splits=self.n_splits,
+            split_predictor_ranks=_split_ranks_at_index(self.split_predictor_ranks, index),
+            epv_parameters=self.epv_parameters,
             predictor_rank_evidence=(
                 None
                 if self.predictor_rank_evidence is None

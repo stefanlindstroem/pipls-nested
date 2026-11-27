@@ -40,6 +40,44 @@ Refresh the editable installation after dependency changes with `make install`.
 Run `make help` for the maintained command index. It presents first setup and routine validation
 before the task-specific groups.
 
+## Development commits and milestone consolidation
+
+Develop substantial changes as small, reviewable increments. Temporary checkpoint commits are
+welcome on private development branches, including when a clean committed tree is needed for
+`make snapshot` (see [Decision 0091](docs/decisions/0091-clean-git-snapshots.md)). Each checkpoint
+should identify the change and its validation status. Do not relax the clean-snapshot requirement.
+
+At an accepted milestone, consolidate temporary commits into logically coherent permanent commits.
+A milestone should have a defined purpose, appropriate tests, and corresponding documentation.
+Do not combine unrelated milestones merely to reduce the commit count. Prefer consolidation before
+publishing the commits; do not rewrite shared history without agreement from affected contributors.
+
+For a private branch with a clean worktree, identify the commit immediately before the milestone
+and inspect the commits to be consolidated. For example, if the milestone comprises exactly the
+last four commits:
+
+```bash
+git status --short
+git log --oneline -5
+git branch backup/milestone-1
+git reset --soft HEAD~4
+git commit -m "Describe the completed milestone"
+git diff --exit-code backup/milestone-1 HEAD
+make check
+make snapshot
+```
+
+Use a unique backup branch name and adjust the commit range to the actual milestone. Proceed with
+history rewriting only after confirming the worktree is clean and the range contains only the
+intended private commits. The tree comparison must succeed; rerun any other applicable validation
+commands before accepting the consolidated milestone. Keep the backup until validation and handoff
+are complete. Interactive rebase is an alternative when several coherent commits should remain.
+
+Consolidation changes commit identities, even when the source tree is unchanged. Generate a fresh
+snapshot after consolidation and use its recorded commit for subsequent handoffs. Earlier snapshots
+remain historical records; retain their commits separately if continued Git-level traceability is
+required.
+
 ## Validation commands
 
 After activating the development environment, the primary route is:
@@ -131,8 +169,8 @@ Edit the executable example rather than copying analysis code into Markdown. Tut
 The two tutorial roles are fixed:
 
 - the synthetic tutorial owns the minimum selection and independent-test workflow;
-- the Pulp tutorial owns the complete real-data, selection-conditioned OOF, and representative
-  interpretation workflow.
+- the Pulp tutorial owns the complete real-data exhaustive search, manual component selection,
+  nested CV diagnostics at the prescribed count, and final-model interpretation.
 
 Rendering follows one data-first rule: package code computes immutable numerical results, while
 numbered examples and tutorial renderers show ordinary Matplotlib construction directly. Keep
@@ -141,6 +179,23 @@ Maintained examples and documentation renderers must remain executable when `tex
 in that case they retain the original Matplotlib text positions. The shared annotation helper may own
 that optional label-allocation policy, but chart construction must remain in the example or renderer.
 Do not add a replacement plotting submodule or hide chart construction in `examples/_support/`.
+The quick-start, synthetic and Pulp tutorial renderers execute the corresponding numbered
+example with an alternate output destination and SVG format. Keep those representative figures
+and modeling operations in the example. Documentation-only figures may reuse its completed
+numerical evidence; do not repeat its search or assessment just to render another chart.
+Place the principal modeling workflow before lengthy local rendering helpers.
+
+For maintained figures, use `Standardized CV-MSE (±1 SD)` for mean fold MSE with standard-deviation
+bars, or `Standardized CV-MSE` without bars. Use `Number of components` and `Predictor rank`
+for the two model-complexity coordinates (symbols may be appended). MSE ordinate limits start at
+zero and extend to at least one, including the upper error bars and any selection thresholds with
+5% headroom (the minimum upper limit is one). Exhaustive search-domain heatmaps use integer
+cells, a masked light-gray inadmissible region, and a labeled continuous color scale.
+Plots comparing observed responses with model outputs use identical limits and equal axis scaling.
+Follow the provenance-specific display titles and axis labels in
+[Prediction diagnostics](docs/model_inspection.md#observed-versus-predicted), without changing
+the numerical provenance labels. The response-wise R² axis rule is defined in
+[Decision 0042](docs/decisions/0042-model-inspection-and-post-analysis.md).
 
 The served reference pages own exact API behavior and advanced alternatives. Avoid repeating those
 contracts in tutorial prose.

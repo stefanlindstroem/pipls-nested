@@ -37,8 +37,8 @@ FIGURE_FILENAMES = {
     "pulp": "pulp_component_parsimony.svg",
     "tobacco": "tobacco_component_parsimony.svg",
 }
-X_LABEL = "Nr of components"
-Y_LABEL = "Mean response-standardized CV-MSE (±1 SD)"
+X_LABEL = "Number of components"
+Y_LABEL = "Standardized CV-MSE (±1 SD)"
 PIPLS_LABEL = r"$\Pi$-PLS"
 PLS_LABEL = "PLS"
 
@@ -146,7 +146,7 @@ def _case_manifest(
         },
         "analysis": {
             "response_subspace": estimator.response_subspace,
-            "search_method": search.search_method,
+            "search_method": search.rank_selection_.search_method,
             "search_is_exhaustive": bool(search.search_is_exhaustive_),
             "max_predictor_rank": int(search.max_predictor_rank_),
             "svd_solver": estimator.svd_solver,

@@ -9,6 +9,19 @@ cross-reference audit. This decision refines Decisions 0143 and 0164
 without changing their
 public-API, numerical, strict-build, or general documentation-ownership contracts.
 
+[Decision 0166](0166-compositional-selection-and-nested-validation.md) records the accepted target
+for the pending selection and validation migration. N05 supersedes its old rank and component configuration interfaces; remaining contracts
+continue to apply until the corresponding migration patch changes them.
+
+N09 of Decision 0166 supersedes the search-owned OOF method and its single-selection report
+contract. Exact selection compatibility remains enforced by `fit_selected`; standalone validation
+clones the selected estimator configuration or performs independent nested search. The historical
+interfaces below describe the original implementation, not the current public API.
+
+[Decision 0167](0167-native-validation-and-report-construction.md) defines the accepted
+N17–N20 target for native outer CV execution and report construction. Existing reporting
+interfaces remain operational until the corresponding migration increment.
+
 ## Context
 
 The maintained tutorials are intended to teach an explicit evidence-retaining model-development
@@ -125,7 +138,7 @@ cross-link at the immutable `PiPLSSelection` boundary rather than repeating each
 ### Preserve implementation and validation ownership
 
 No Python source, numerical result, public signature, default, dataset, generator, or maintained
-figure changes under this decision. `PiPLSSearchCV.select()`, `oof_report()`, and `refit()` retain
+figure changes under this decision. `PiPLSSearchCV.select()`, `oof_report()`, and `fit_selected()` retain
 their Decision 0143 behavior. Existing selection and OOF tests continue to protect executable
 contracts rather than prescribed tutorial prose or page arrangement.
 

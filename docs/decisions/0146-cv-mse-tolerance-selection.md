@@ -6,6 +6,10 @@ Accepted and implemented. The active API uses tolerance-based minimum-CV-MSE sel
 descriptive split SD; the complete Pulp workflow and Tutorial 3 use ten repeated five-fold
 partitions.
 
+[Decision 0166](0166-compositional-selection-and-nested-validation.md) records the accepted target
+for the pending selection and validation migration. N05 supersedes its old rank and component configuration interfaces; remaining contracts
+continue to apply until the corresponding migration patch changes them.
+
 ## Context
 
 Before this transition, the component-path API supported a fold-based SE rule. It derived a
@@ -109,7 +113,7 @@ search.select(
     absolute_tolerance=np.inf,
 )
 
-search.refit(
+search.fit_selected(
     X,
     Y,
     rule="minimum_cv_mse",

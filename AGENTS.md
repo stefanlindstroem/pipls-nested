@@ -39,3 +39,20 @@ Use the validation commands and applicability rules in `CONTRIBUTING.md`. At min
 `make check`; also run the documentation, example, static-figure, and distribution targets relevant
 to the files changed. Report checks as passed, failed, or not run, and never describe inspection as
 validation.
+
+## Snapshot-based patch collaboration
+
+When working from an uploaded repository snapshot, use that exact snapshot as the patch baseline.
+Read `SNAPSHOT_INFO` when present and report the recorded commit; distinguish recorded provenance
+from independently verified Git history. Do not assume a snapshot contains a `.git` directory.
+
+When asked to deliver a patch, provide a Git-compatible unified diff with repository-relative
+paths, keep unrelated changes out, and check applicability against the supplied baseline. Summarize
+the change, relevant validation results and limitations, and any decisions requiring maintainer
+approval. Do not claim that a patch has been applied, committed, or pushed in the maintainer's
+checkout unless that action has actually been performed there.
+
+Treat incremental patches as reviewable development steps, not mandatory permanent commits.
+Follow the milestone consolidation and clean-snapshot policy in
+[`CONTRIBUTING.md`](CONTRIBUTING.md#development-commits-and-milestone-consolidation).
+The maintainer controls commit consolidation, publication, and acceptance of milestones.

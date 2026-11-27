@@ -1,9 +1,28 @@
 # PiPLSRegression
 
-`PiPLSRegression` fits exactly one fixed pair $(h,r_\pi)$: `n_components` is the number of
-paired latent modes $h$, while `predictor_rank` is the retained predictor-subspace dimension
-$r_\pi$. Both are required. The estimator performs no cross-validation or parameter selection; use
-[`PiPLSSearchCV`](path.md) when either rank control is to be selected from data.
+`PiPLSRegression` fits a prescribed number of paired latent modes $h$ (`n_components`)
+with either a fixed or an automatically resolved predictor-subspace rank $r_\pi$.
+It performs no cross-validation. Use [`PiPLSSearchCV`](path.md) for CV-based selection.
+
+```python
+from pipls import PiPLSRegression
+from pipls.selection import EPVRank, FixedRank
+
+fixed = PiPLSRegression(n_components=3, rank_selection=FixedRank(9))
+automatic = PiPLSRegression(n_components=3, rank_selection=EPVRank(5))
+```
+
+With no rank rule specified, the direct estimator uses `EPVRank()` (ten samples
+per direction). For a training block of size $n_T$ with $p_T$ transformed predictors,
+EPV retains the minimum of $p_T$, $n_T-1$, the verified numerical rank of the preprocessed
+predictors, $\lceil n_T/c\rceil$ and any `max_predictor_rank` cap. The same predictor
+decomposition supplies both the rank evidence and the basis used for regression. With randomized
+SVD the verified rank is a lower bound from the retained singular values, not a complete
+numerical-rank estimate. The
+component count is never silently reduced. A fixed rule instead raises if its rank is infeasible.
+
+`predictor_rank_` and `n_components_` are the realized integer dimensions after every successful
+fit. Cloning preserves the configured rule, not the realized dimensions. `CVRank` requires a search and is not valid for direct regression. See [Path and selection](../path_selection.md#epv-policy).
 
 The default `response_subspace="cross_covariance"` is the construction used in the
 [peer-reviewed companion publication](../citation.md#companion-paper). The alternative
@@ -41,8 +60,8 @@ the distinction between these directions and reconstruction loadings.
 
 ## PredictorRankSupportWarning
 
-A direct fixed fit emits `PredictorRankSupportWarning` when $n/r_\pi<3$. The warning is diagnostic:
-it does not alter the requested rank, while algebraically or numerically infeasible ranks remain
+A direct fit emits `PredictorRankSupportWarning` when $n/r_\pi<3$. The warning is diagnostic:
+it does not alter the realized rank, while algebraically or numerically infeasible ranks remain
 errors. Search-time predictor-rank support policies are defined under
 [Predictor-rank policies](../path_selection.md#predictor-rank-policies).
 

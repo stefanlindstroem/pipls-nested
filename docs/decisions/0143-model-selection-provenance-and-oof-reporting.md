@@ -6,6 +6,22 @@ Accepted and implemented. Decisions 0146 and 0148 refine component-count and con
 predictor-rank provenance. This decision is the canonical contract for exact selection handoff,
 generic OOF reporting, and protocol-neutral report contents.
 
+[Decision 0166](0166-compositional-selection-and-nested-validation.md) records the accepted target
+for the pending selection and validation migration. N05 supersedes its old rank and component configuration interfaces; remaining contracts
+continue to apply until the corresponding migration patch changes them.
+
+N09 of Decision 0166 supersedes the search-owned OOF method and its single-selection report
+contract. Exact selection compatibility remains enforced by `fit_selected`; standalone validation
+clones the selected estimator configuration or performs independent nested search. The historical
+interfaces below describe the original implementation, not the current public API.
+
+[Decision 0167](0167-native-validation-and-report-construction.md) defines the accepted
+N17–N20 target for native outer CV execution and report construction. Existing reporting
+interfaces remain operational until the corresponding migration increment.
+
+N22 of [Decision 0168](0168-reference-implementation-cleanup.md) supersedes the
+post-search string-rule and direct-refit selection arguments. Exact selection handoff remains.
+
 ## Context
 
 Path evaluation, final fitting, and out-of-fold diagnostics are separate operations. Repeating a
@@ -20,15 +36,14 @@ creating a second splitter or an independent performance estimate.
 
 ## Decision
 
-### Search fitting produces evidence only
+### Search fitting and automatic selection
 
 `PiPLSSearchCV.fit(X, y)` materializes one validation split set, evaluates the admissible candidate
-path, and retains search evidence. It retains neither training matrices nor a final selected
-full-data estimator. Search evidence includes `cv_results_`, `component_path_`, `n_splits_`,
+path, and retains search evidence. Under Decision 0166 it selects a conditioned row and
+refits by default; `refit=False` disables final fitting. Search evidence includes `cv_results_`, `component_path_`, `n_splits_`,
 `max_predictor_rank_`, `search_is_exhaustive_`, and `scorer_`.
 
-`PiPLSSearchCV.select()` is the sole public selected-row lookup. Exactly one of `rule` and
-`n_components` is supplied, the method performs no fitting or search mutation, and it returns an
+`PiPLSSearchCV.select()` is the sole public selected-row lookup. When neither `rule` nor `n_components` is supplied the configured component rule is used; the method performs no fitting or search mutation, and it returns an
 immutable `PiPLSSelection`. The named rules are:
 
 - `best_score`: the maximum configured-score row on the predictor-rank-conditioned component path,
@@ -43,7 +58,7 @@ a search operation through `predictor_rank_profile()`.
 
 ### Refitted models retain the exact selection
 
-Every estimator or terminal pipeline returned successfully by `PiPLSSearchCV.refit()` exposes:
+Every estimator or terminal pipeline returned successfully by `PiPLSSearchCV.fit_selected()` exposes:
 
 ```python
 model.selection_
@@ -53,7 +68,7 @@ The value is the exact immutable `PiPLSSelection` used to configure the full-dat
 attached to the returned outer object only after fitting succeeds. A `PiPLSRegression` fitted
 directly has no `selection_` attribute because no search-owned selection occurred.
 
-`refit()` returns only the fitted estimator. It can resolve a rule or component count directly or
+`fit_selected()` returns only the fitted estimator. It can resolve a rule or component count directly or
 consume an existing exactly compatible `PiPLSSelection`. In the latter case the exact supplied
 immutable object becomes `model.selection_`. The method does not retain a selected fitted model on
 the search object and does not return a wrapper or tuple.
@@ -127,17 +142,17 @@ may still supply any compatible splitter or explicit split iterable intentionall
 The standard evidence-retaining model-producing workflow is:
 
 ```python
-search = PiPLSSearchCV(cv=cv).fit(X, Y)
+search = PiPLSSearchCV(cv=cv, refit=False).fit(X, Y)
 path = search.component_path_
 selection = search.select(rule="minimum_cv_mse")
 rank_profile = search.predictor_rank_profile(selection.n_components)
 report = search.oof_report(X, Y, selection=selection)
-model = search.refit(X, Y, selection=selection)
+model = search.fit_selected(X, Y, selection=selection)
 ```
 
 Manual component-count selection uses the same order with `search.select(n_components=...)`. OOF
 reporting remains optional because it performs one additional fit per stored validation split. The
-compact automatic route may still call `refit(..., rule=...)` without retaining a selection first. A
+compact automatic route uses `fit()` and `best_estimator_`. A
 workflow that only inspects selection or OOF evidence, or compares paths, need not fit a final
 model.
 
@@ -147,10 +162,10 @@ model.
 search.select()
     inspect one immutable selection without fitting
 
-search.refit(selection=...)
+search.fit_selected(selection=...)
     fit one full-data model from an existing compatible selection and retain model.selection_
 
-search.refit(rule=... or n_components=...)
+search.fit_selected(rule=... or n_components=...)
     resolve and fit one full-data model directly for compact workflows
 
 search.oof_report(selection=...)
@@ -169,6 +184,6 @@ search.predictor_rank_profile(h)
 - OOF reporting and final refitting can consume the same pre-existing selection, preventing an
   independent second resolution request.
 - Repeated-CV reports inherit every search repetition and expose the resulting prediction counts.
-- Search remains the owner of path evidence and materialized splits, but not of a refitted model.
+- Search owns path evidence and materialized splits, and retains `best_estimator_` when refitting.
 - Selection, OOF analysis, fitted-model inspection, and rendering remain separate operations.
 - The removed pre-release validation-report and selected-search-state names have no aliases.

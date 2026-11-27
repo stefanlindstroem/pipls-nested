@@ -70,7 +70,7 @@ Centering and optional scaling are integral to `PiPLSRegression.fit`. The `scale
 the default policy for both blocks, while `scale_x` and `scale_y` can override predictor and response
 scaling independently. `PiPLSSearchCV` clones the complete fixed estimator or supported pipeline
 inside every training fold, so each candidate learns statistics only from that fold. A subsequent
-`search.refit(X, Y, ...)` call fits one selected $(h,r_\pi)$ pair on the complete supplied training
+`search.fit_selected(X, Y, ...)` call fits one selected $(h,r_\pi)$ pair on the complete supplied training
 set, so centering and any enabled estimator or pipeline scaling are learned again from that full
 data. Learned scaling must not be fitted globally before CV.
 

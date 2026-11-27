@@ -39,15 +39,15 @@ instead of recomputing it for each downstream output. See
 
 Reduce the requested component count or predictor-rank range, provide more observations, remove
 redundant predictors, or review an explicit `max_predictor_rank`. With
-`predictor_rank_values="epv"`, also review `samples_per_predictor_rank`. Specialized splitters can
+`EPVRank`, also review `samples_per_rank`. Specialized splitters can
 reduce the smallest training-fold size or verified fold rank. See
 [Cross-validation protocols and metadata](path_selection.md#cross-validation-protocols-and-metadata).
 
 ## `predict()` is unavailable after path selection
 
-`PiPLSSearchCV` evaluates a path; it is not the final prediction model. Use `search.refit(...)` with
-a component count, a named selection rule, or an existing compatible `PiPLSSelection`, then call
-`predict()` on the returned `PiPLSRegression`. The search does not retain that final model. See the
+With `refit=False`, `PiPLSSearchCV` has no predictive model. Use `refit=True` (the default)
+and fit again, or use `search.fit_selected(...)` to fit a manually selected model and call
+`predict()` on that model. See the
 [`PiPLSSearchCV` reference](api/path.md).
 
 ## The CV-MSE minimum, best candidate, and selected model disagree
@@ -57,8 +57,8 @@ component path. `minimum_cv_mse` applies its component-count tolerance rule to t
 CV-MSE values. Predictor-rank tolerance can already have retained a smaller rank than the exact
 conditional optimum, and a custom scorer need not have the same optimum as CV-MSE.
 
-Use `search.predictor_rank_profile(h)` for rank-level evidence and pass the same selection to
-`oof_report()` and `refit()` when both operations must describe one exact row. See
+Use `search.predictor_rank_profile(h)` for rank-level evidence. Fit the chosen row with
+`fit_selected()` and pass that model to native `cross_validate()` with `cv=search.cv_splits_`. See
 [Adaptive search and scoring](path_selection.md#scoring-and-conditioned-path-selection).
 
 ## A grouped splitter reports missing metadata
@@ -83,10 +83,10 @@ contents.
 
 ## `PredictorRankSupportWarning` appears
 
-A direct fixed fit warns when the observation count is small relative to the requested predictor
-rank. The warning does not change the model. Use a lower predictor rank, provide more observations,
-or use `PiPLSSearchCV` when rank selection is required. Algebraically or numerically infeasible
-ranks remain errors. See
+A direct fit warns when the observation count is small relative to the realized predictor
+rank. The warning does not change the model. Use a lower fixed rank or a more restrictive EPV
+rule, provide more observations, or use `PiPLSSearchCV` when CV-based rank selection is required.
+Explicit algebraically or numerically infeasible ranks remain errors. See
 [`PredictorRankSupportWarning`](api/regression.md#pipls.PredictorRankSupportWarning).
 
 ## `copy=False` changed an input array

@@ -5,6 +5,7 @@ from __future__ import annotations
 from typing import Any, cast
 
 from sklearn.base import BaseEstimator
+from sklearn.pipeline import Pipeline
 
 try:
     from sklearn.utils.validation import validate_data as _public_validate_data
@@ -26,3 +27,11 @@ def _validate_estimator_data(
         return _public_validate_data(estimator, X, y, reset=reset, **kwargs)
     legacy = cast(Any, estimator._validate_data)
     return legacy(X, y, reset=reset, **kwargs)
+
+
+def _terminal_pipeline_estimator(estimator: Any) -> Any:
+    """Unwrap terminal pipeline steps without changing or fitting the estimator."""
+
+    while isinstance(estimator, Pipeline):
+        estimator = estimator.steps[-1][1]
+    return estimator

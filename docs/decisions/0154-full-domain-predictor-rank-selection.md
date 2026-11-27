@@ -6,6 +6,10 @@ Accepted and implemented. This decision changes the predictor-rank search contra
 change the fixed Pi-PLS numerical construction. The implementation is staged so that the accepted
 contract, runtime behavior, tests, examples, and public documentation can be reviewed separately.
 
+[Decision 0166](0166-compositional-selection-and-nested-validation.md) records the accepted target
+for the pending selection and validation migration. N05 supersedes its old rank and component configuration interfaces; remaining contracts
+continue to apply until the corresponding migration patch changes them.
+
 ## Context
 
 `PiPLSSearchCV` currently mixes three distinct concepts when resolving predictor rank:

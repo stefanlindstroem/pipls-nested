@@ -1,4 +1,4 @@
-"""Public fixed-parameter Π-PLS regression estimator."""
+"""Public Π-PLS regression estimator with fit-local predictor rank."""
 
 from __future__ import annotations
 
@@ -18,10 +18,13 @@ from sklearn.metrics import r2_score
 from sklearn.utils.validation import check_array, check_is_fitted
 
 from ._core import (
+    PredictorDecomposition,
     ResponseSubspace,
     SVDSolver,
     _as_positive_int,
     _decompose_predictors,
+    _fit_from_predictor_basis,
+    _resolve_predictor_svd_solver,
     _validate_random_state,
     _validate_response_subspace,
     fit_pipls_core,
@@ -30,6 +33,7 @@ from ._sklearn_compat import _validate_estimator_data
 from .decomposition import PiPLSDecomposition
 from .exceptions import PredictorRankSupportWarning
 from .metrics import _safe_column_mean, _safe_sample_scale, _training_response_scale
+from .selection import EPVRank, FixedRank, _epv_rank_limit
 
 __all__ = ["PiPLSRegression"]
 
@@ -44,17 +48,18 @@ class PiPLSRegression(
     MultiOutputMixin,  # type: ignore[misc]
     BaseEstimator,  # type: ignore[misc]
 ):
-    r"""Π-PLS regression for one fixed pair $(h, r_\pi)$.
+    r"""Π-PLS regression with prescribed components and fit-local rank.
 
     Parameters
     ----------
     n_components : int
         Required number of paired latent modes $h$. It must satisfy
-        ``1 <= n_components <= min(n_targets, predictor_rank)``.
-    predictor_rank : int
-        Required retained predictor-subspace dimension $r_\pi$. After
-        centering, it
-        must not exceed ``min(n_features, n_samples - 1)``.
+        ``1 <= n_components <= min(n_targets, predictor_rank_)``.
+    rank_selection : FixedRank or EPVRank or None, default=None
+        Predictor-rank configuration. None uses EPVRank(). EPV is resolved
+        independently on each training partition; the configured rule is not mutated.
+        A fixed rank must not exceed min(n_features, n_samples - 1) or the
+        verified numerical rank.
     response_subspace : {"cross_covariance", "least_squares"}, default="cross_covariance"
         Response-subspace construction used to obtain the intermediate response
         basis $\mathbf{C}$. ``"cross_covariance"`` is the peer-reviewed Π-PLS
@@ -96,6 +101,10 @@ class PiPLSRegression(
         names are strings.
     n_targets_ : int
         Number of response columns seen during fitting.
+    predictor_rank_ : int
+        Realized retained predictor rank.
+    n_components_ : int
+        Realized number of paired components.
     max_predictor_rank_ : int
         Algebraic upper bound ``min(n_features_in_, n_samples - 1)`` for the
         fitted data.
@@ -131,8 +140,8 @@ class PiPLSRegression(
 
     Notes
     -----
-    This estimator performs no parameter selection or cross-validation. Both
-    rank parameters are therefore required explicitly. Use
+    This estimator performs no cross-validation. Component count is prescribed;
+    predictor rank is prescribed or resolved by a training-local EPV rule. Use
     :class:`pipls.PiPLSSearchCV` when paired-mode count and predictor rank must be
     selected by cross-validation.
     """
@@ -141,7 +150,7 @@ class PiPLSRegression(
         self,
         *,
         n_components: int,
-        predictor_rank: int,
+        rank_selection: FixedRank | EPVRank | None = None,
         response_subspace: ResponseSubspace = "cross_covariance",
         scale: bool = True,
         scale_x: bool | None = None,
@@ -155,13 +164,13 @@ class PiPLSRegression(
         self.scale_x = scale_x
         self.scale_y = scale_y
         self.copy = copy
-        self.predictor_rank = predictor_rank
+        self.rank_selection = rank_selection
         self.response_subspace = response_subspace
         self.svd_solver = svd_solver
         self.random_state = random_state
 
     def fit(self, X: ArrayLike, y: ArrayLike) -> PiPLSRegression:
-        """Fit one fixed Π-PLS model.
+        """Fit one Π-PLS model.
 
         Parameters
         ----------
@@ -176,9 +185,19 @@ class PiPLSRegression(
             Fitted estimator.
         """
 
+        return self._fit_with_predictor_decomposition(X, y)
+
+    def _fit_with_predictor_decomposition(
+        self,
+        X: ArrayLike,
+        y: ArrayLike,
+        *,
+        predictor_decomposition: PredictorDecomposition | None = None,
+    ) -> PiPLSRegression:
+        """Fit transactionally, optionally reusing a training-local exact basis."""
         _clear_fitted_state(self)
         try:
-            return self._fit(X, y)
+            return self._fit(X, y, predictor_decomposition=predictor_decomposition)
         except np.linalg.LinAlgError as error:
             _clear_fitted_state(self)
             raise ValueError(
@@ -188,7 +207,13 @@ class PiPLSRegression(
             _clear_fitted_state(self)
             raise
 
-    def _fit(self, X: ArrayLike, y: ArrayLike) -> PiPLSRegression:
+    def _fit(
+        self,
+        X: ArrayLike,
+        y: ArrayLike,
+        *,
+        predictor_decomposition: PredictorDecomposition | None = None,
+    ) -> PiPLSRegression:
         self._validate_constructor_parameters()
         validated = _validate_estimator_data(
             self,
@@ -221,7 +246,13 @@ class PiPLSRegression(
 
         n_samples, n_features = X_array.shape
         max_predictor_rank = min(n_features, n_samples - 1)
-        predictor_rank = int(self.predictor_rank)
+        rule = self._resolved_rank_rule()
+        if isinstance(rule, FixedRank):
+            predictor_rank = int(rule.rank)
+        else:
+            predictor_rank = _epv_rank_limit(
+                rule, n_samples=n_samples, n_features=n_features
+            )
         if predictor_rank > max_predictor_rank:
             raise ValueError(
                 "predictor_rank must satisfy predictor_rank <= min(n_features, "
@@ -229,19 +260,15 @@ class PiPLSRegression(
                 f"got predictor_rank={predictor_rank}, n_features={n_features}, "
                 f"n_samples={n_samples}."
             )
-        if n_samples < _MIN_TRUSTED_SAMPLES_PER_PREDICTOR_RANK * predictor_rank:
-            warnings.warn(
-                f"The fitted model has {n_samples / predictor_rank:.3g} samples per "
-                "retained predictor-rank direction, below the recommended minimum of 3. "
-                "The model may have poor statistical support; use external validation.",
-                PredictorRankSupportWarning,
-                stacklevel=2,
-            )
+        if isinstance(rule, FixedRank):
+            _warn_rank_support(n_samples, predictor_rank)
         self._fit_fixed_rank(
             X_array,
             y_array,
             predictor_rank=predictor_rank,
             max_predictor_rank=max_predictor_rank,
+            automatic_rank=isinstance(rule, EPVRank),
+            predictor_decomposition=predictor_decomposition,
         )
         return self
 
@@ -493,6 +520,8 @@ class PiPLSRegression(
         *,
         predictor_rank: int,
         max_predictor_rank: int,
+        automatic_rank: bool,
+        predictor_decomposition: PredictorDecomposition | None = None,
     ) -> None:
         scale_x = self.scale if self.scale_x is None else self.scale_x
         self.x_mean_, self.x_scale_ = _preprocess_predictor_block(
@@ -518,18 +547,64 @@ class PiPLSRegression(
         X_cs = X
         y_cs = y
         _check_core_product_range(X_cs, y_cs)
+        if predictor_decomposition is not None:
+            basis, verified_rank, exact, _, solver = predictor_decomposition
+            if (
+                not exact or solver != "full" or basis.shape[0] != X_cs.shape[1]
+                or basis.shape[1] < min(predictor_rank, verified_rank)
+                or _resolve_predictor_svd_solver(
+                    shape=(X_cs.shape[0], X_cs.shape[1]),
+                    predictor_rank=predictor_rank,
+                    svd_solver=self.svd_solver,
+                ) != "full"
+            ):
+                raise ValueError("Incompatible cached exact predictor decomposition.")
         with np.errstate(over="ignore", invalid="ignore", divide="ignore"):
-            result = fit_pipls_core(
-                X_cs,
-                y_cs,
-                predictor_rank=predictor_rank,
-                n_components=self.n_components,
-                response_subspace=self.response_subspace,
-                svd_solver=self.svd_solver,
-                random_state=self.random_state,
-            )
+            if automatic_rank:
+                decomposition = (
+                    _decompose_predictors(
+                        X_cs,
+                        predictor_rank=predictor_rank,
+                        svd_solver=self.svd_solver,
+                        random_state=self.random_state,
+                    )
+                    if predictor_decomposition is None
+                    else predictor_decomposition
+                )
+                basis, verified_rank, exact, tolerance, solver = decomposition
+                predictor_rank = min(predictor_rank, verified_rank)
+                if predictor_rank < 1:
+                    raise ValueError("No positive predictor rank is numerically feasible for EPV.")
+                if self.n_components > predictor_rank:
+                    raise ValueError(
+                        "n_components must not exceed the resolved EPV predictor rank; "
+                        f"got n_components={self.n_components}, predictor_rank={predictor_rank}."
+                    )
+                _warn_rank_support(X_cs.shape[0], predictor_rank)
+                result = _fit_from_predictor_basis(
+                    X_cs,
+                    y_cs,
+                    decomposition=(
+                        basis[:, :predictor_rank], verified_rank, exact, tolerance, solver
+                    ),
+                    n_components=self.n_components,
+                    response_subspace=self.response_subspace,
+                )
+            else:
+                result = fit_pipls_core(
+                    X_cs,
+                    y_cs,
+                    predictor_rank=predictor_rank,
+                    n_components=self.n_components,
+                    response_subspace=self.response_subspace,
+                    svd_solver=self.svd_solver,
+                    random_state=self.random_state,
+                    predictor_decomposition=predictor_decomposition,
+                )
 
         _require_finite_core_result(result)
+        self.predictor_rank_ = predictor_rank
+        self.n_components_ = int(self.n_components)
         self.max_predictor_rank_ = max_predictor_rank
         self.decomposition_ = PiPLSDecomposition._from_core_result(result)
         self.x_rotations_ = self.decomposition_.predictor_directions
@@ -555,15 +630,23 @@ class PiPLSRegression(
         _require_finite_output(self.x_loadings_, operation="Fitted x_loadings_")
         _require_finite_output(self.y_loadings_, operation="Fitted y_loadings_")
 
+    def _resolved_rank_rule(self) -> FixedRank | EPVRank:
+        if self.rank_selection is None:
+            return EPVRank()
+        if not isinstance(self.rank_selection, (FixedRank, EPVRank)):
+            raise ValueError("rank_selection must be FixedRank or EPVRank for direct regression.")
+        return self.rank_selection
+
     def _validate_constructor_parameters(self) -> None:
         _as_positive_int(self.n_components, name="n_components")
-        _as_positive_int(self.predictor_rank, name="predictor_rank")
+        rule = self._resolved_rank_rule()
+        rule._validate()
         _validate_response_subspace(self.response_subspace)
-        if self.n_components > self.predictor_rank:
+        if isinstance(rule, FixedRank) and self.n_components > rule.rank:
             raise ValueError(
                 "n_components must satisfy n_components <= predictor_rank; "
                 f"got n_components={self.n_components}, "
-                f"predictor_rank={self.predictor_rank}."
+                f"predictor_rank={rule.rank}."
             )
         if not isinstance(self.scale, (bool, np.bool_)):
             raise ValueError(f"scale must be boolean; got {self.scale!r}.")
@@ -580,6 +663,17 @@ class PiPLSRegression(
                 f'svd_solver must be "full", "randomized", or "auto"; got {self.svd_solver!r}.'
             )
         _validate_random_state(self.random_state)
+
+
+def _warn_rank_support(n_samples: int, predictor_rank: int) -> None:
+    if n_samples < _MIN_TRUSTED_SAMPLES_PER_PREDICTOR_RANK * predictor_rank:
+        warnings.warn(
+            f"The fitted model has {n_samples / predictor_rank:.3g} samples per "
+            "retained predictor-rank direction, below the recommended minimum of 3. "
+            "The model may have poor statistical support; use external validation.",
+            PredictorRankSupportWarning,
+            stacklevel=3,
+        )
 
 
 def _preprocess_predictor_block(
@@ -604,15 +698,15 @@ def _preprocess_predictor_block(
     return x_mean, x_scale
 
 
-def _verified_predictor_rank(
+def _verified_predictor_decomposition(
     estimator: PiPLSRegression,
     X: ArrayLike,
     *,
     predictor_rank: int,
-) -> int:
-    """Return predictor rank verified after the estimator's X preprocessing."""
+) -> PredictorDecomposition:
+    """Verify the predictor decomposition after the estimator's X preprocessing."""
 
-    probe = estimator.set_params(n_components=1, predictor_rank=predictor_rank)
+    probe = estimator.set_params(n_components=1, rank_selection=FixedRank(predictor_rank))
     probe._validate_constructor_parameters()
     X_checked = check_array(
         X,
@@ -625,13 +719,12 @@ def _verified_predictor_rank(
     scale_x = probe.scale if probe.scale_x is None else probe.scale_x
     _preprocess_predictor_block(X_array, scale=bool(scale_x))
 
-    _, verified_rank, _, _, _ = _decompose_predictors(
+    return _decompose_predictors(
         X_array,
         predictor_rank=predictor_rank,
         svd_solver=probe.svd_solver,
         random_state=probe.random_state,
     )
-    return verified_rank
 
 
 def _clear_fitted_state(estimator: BaseEstimator) -> None:

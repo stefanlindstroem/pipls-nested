@@ -368,3 +368,12 @@ def test_pipls_display_factors_rejects_unrepresentable_weighting() -> None:
 
     with pytest.raises(ValueError, match="weighted_response_directions cannot be represented"):
         pipls_display_factors(decomposition)
+
+
+def test_nested_oof_prediction_provenance() -> None:
+    diagnostics = prediction_diagnostics(
+        np.array([1.0, 2.0, 4.0]),
+        np.array([1.1, 2.2, 3.9]),
+        prediction_kind="nested OOF predictions",
+    )
+    assert diagnostics.prediction_kind == "nested OOF predictions"

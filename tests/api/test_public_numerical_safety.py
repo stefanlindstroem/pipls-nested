@@ -7,6 +7,7 @@ from sklearn.utils.validation import check_is_fitted
 
 from pipls import PiPLSRegression, PiPLSSearchCV
 from pipls.metrics import response_standardized_mse
+from pipls.selection import FixedComponents, FixedRank
 
 
 def _data() -> tuple[np.ndarray, np.ndarray]:
@@ -21,7 +22,7 @@ def test_subnormal_scaled_data_fit_when_original_unit_map_is_finite() -> None:
     X = (signal * 1e-308).reshape(-1, 1)
     Y = (2.0 * signal * 1e-308).reshape(-1, 1)
 
-    model = PiPLSRegression(n_components=1, predictor_rank=1).fit(X, Y)
+    model = PiPLSRegression(n_components=1, rank_selection=FixedRank(1)).fit(X, Y)
 
     assert np.all(np.isfinite(model.coef_))
     assert model.coef_[0, 0] == pytest.approx(2.0, rel=1e-12, abs=0.0)
@@ -32,7 +33,7 @@ def test_unrepresentable_original_unit_coefficients_raise_and_leave_no_fit() -> 
     signal = np.linspace(-1.0, 1.0, 24)
     X = (signal * 1e-309).reshape(-1, 1)
     Y = signal.reshape(-1, 1)
-    model = PiPLSRegression(n_components=1, predictor_rank=1)
+    model = PiPLSRegression(n_components=1, rank_selection=FixedRank(1))
 
     with pytest.raises(FloatingPointError, match="Fitted coef_"):
         model.fit(X, Y)
@@ -43,8 +44,8 @@ def test_unrepresentable_original_unit_coefficients_raise_and_leave_no_fit() -> 
 
 def test_failed_fixed_refit_clears_previous_fitted_state() -> None:
     X, Y = _data()
-    model = PiPLSRegression(n_components=1, predictor_rank=2).fit(X, Y)
-    model.set_params(predictor_rank=99)
+    model = PiPLSRegression(n_components=1, rank_selection=FixedRank(2)).fit(X, Y)
+    model.set_params(rank_selection=FixedRank(99))
 
     with pytest.raises(ValueError, match="predictor_rank <= min"):
         model.fit(X, Y)
@@ -58,13 +59,13 @@ def test_failed_fixed_refit_clears_previous_fitted_state() -> None:
 def test_failed_path_refit_clears_previous_search_state() -> None:
     X, Y = _data()
     search = PiPLSSearchCV(
-        n_components_values=[1],
-        predictor_rank_values=[1],
+        component_selection=FixedComponents(1),
+        rank_selection=FixedRank(1),
         cv=3,
     ).fit(X, Y)
-    search.set_params(max_predictor_rank=99, predictor_rank_values=[99])
+    search.set_params(rank_selection=FixedRank(99))
 
-    with pytest.raises(ValueError, match="predictor_rank_values"):
+    with pytest.raises(ValueError, match="rank_selection"):
         search.fit(X, Y)
 
     with pytest.raises(NotFittedError):
@@ -78,7 +79,7 @@ def test_copy_false_accepts_read_only_arrays() -> None:
 
     model = PiPLSRegression(
         n_components=1,
-        predictor_rank=2,
+        rank_selection=FixedRank(2),
         copy=False,
     ).fit(X, Y)
 
@@ -92,13 +93,13 @@ def test_copy_false_protects_overlapping_predictor_and_response_memory() -> None
     Y = shared[:, 2:4]
     expected = PiPLSRegression(
         n_components=1,
-        predictor_rank=2,
+        rank_selection=FixedRank(2),
         copy=True,
     ).fit(X.copy(), Y.copy())
 
     actual = PiPLSRegression(
         n_components=1,
-        predictor_rank=2,
+        rank_selection=FixedRank(2),
         copy=False,
     ).fit(X, Y)
 
@@ -112,7 +113,7 @@ def test_unscaled_extreme_data_are_rejected_before_core_overflow() -> None:
     Y = (signal * 1e300).reshape(-1, 1)
     model = PiPLSRegression(
         n_components=1,
-        predictor_rank=1,
+        rank_selection=FixedRank(1),
         scale=False,
     )
 
@@ -125,7 +126,7 @@ def test_unscaled_extreme_data_are_rejected_before_core_overflow() -> None:
 def test_public_prediction_rejects_nonfinite_output() -> None:
     X = np.linspace(-1.0, 1.0, 20).reshape(-1, 1)
     Y = (2.0 * X).copy()
-    model = PiPLSRegression(n_components=1, predictor_rank=1).fit(X, Y)
+    model = PiPLSRegression(n_components=1, rank_selection=FixedRank(1)).fit(X, Y)
 
     with pytest.raises(FloatingPointError, match="Prediction"):
         model.predict(np.array([[np.finfo(np.float64).max]]))
@@ -134,7 +135,7 @@ def test_public_prediction_rejects_nonfinite_output() -> None:
 def test_public_scorer_rejects_unrepresentable_mse() -> None:
     X = np.linspace(-1.0, 1.0, 20).reshape(-1, 1)
     Y = X.copy()
-    model = PiPLSRegression(n_components=1, predictor_rank=1).fit(X, Y)
+    model = PiPLSRegression(n_components=1, rank_selection=FixedRank(1)).fit(X, Y)
 
     with pytest.raises(ValueError, match="not representable"):
         response_standardized_mse(
@@ -148,7 +149,7 @@ def test_low_level_linalg_failure_is_translated_and_fit_state_is_cleared(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     X, Y = _data()
-    model = PiPLSRegression(n_components=1, predictor_rank=2)
+    model = PiPLSRegression(n_components=1, rank_selection=FixedRank(2))
 
     def fail(*args: object, **kwargs: object) -> None:
         del args, kwargs

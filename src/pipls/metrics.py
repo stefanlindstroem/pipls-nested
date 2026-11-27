@@ -32,7 +32,7 @@ def response_standardized_mse(
     Parameters
     ----------
     estimator : estimator
-        Fitted Π-PLS estimator, or pipeline ending in one. The scorer uses
+        Fitted Π-PLS regression or refitted search, including supported pipelines. The scorer uses
         private response-scale state learned during fitting.
     X : array-like of shape (n_samples, n_features)
         Predictor observations to score.
@@ -67,7 +67,7 @@ def neg_response_standardized_mse(
     Parameters
     ----------
     estimator : estimator
-        Fitted Π-PLS estimator or compatible pipeline.
+        Fitted Π-PLS regression or refitted search, including supported pipelines.
     X : array-like of shape (n_samples, n_features)
         Predictor observations to score.
     y : array-like of shape (n_samples,) or (n_samples, n_targets)
@@ -99,11 +99,20 @@ def _safe_column_mean(values: FloatArray) -> FloatArray:
         mean = np.mean(values, axis=0)
     failed = ~np.isfinite(mean)
     if np.any(failed):
-        magnitude = np.max(np.abs(values[:, failed]), axis=0)
-        mean[failed] = (
-            np.mean(values[:, failed] / magnitude, axis=0) * magnitude
-        )
+        mean[failed] = _range_normalized_column_mean(values[:, failed])
     return np.asarray(mean, dtype=np.float64)
+
+
+def _range_normalized_column_mean(values: FloatArray) -> FloatArray:
+    """Compute column means after scaling each nonzero column to unit range."""
+
+    magnitude = np.max(np.abs(values), axis=0)
+    means = np.zeros(values.shape[1], dtype=np.float64)
+    nonzero = magnitude > 0.0
+    if np.any(nonzero):
+        normalized = values[:, nonzero] / magnitude[nonzero]
+        means[nonzero] = np.mean(normalized, axis=0) * magnitude[nonzero]
+    return means
 
 
 def _safe_sample_scale(centered: FloatArray) -> FloatArray:
@@ -159,16 +168,16 @@ def _response_standardized_mse(
 
 
 def _response_scale_for_scoring(estimator: Any) -> ArrayLike:
-    """Return the fitted response scale from a direct estimator or final pipeline step."""
+    """Resolve response scales through fitted searches and terminal pipeline steps."""
 
     if hasattr(estimator, "_response_scale_for_scoring_"):
         check_is_fitted(estimator, attributes=["_response_scale_for_scoring_"])
         return cast(ArrayLike, estimator._response_scale_for_scoring_)
+    if hasattr(estimator, "best_estimator_"):
+        return _response_scale_for_scoring(estimator.best_estimator_)
     steps = getattr(estimator, "steps", None)
     if steps:
-        final_estimator = steps[-1][1]
-        check_is_fitted(final_estimator, attributes=["_response_scale_for_scoring_"])
-        return cast(ArrayLike, final_estimator._response_scale_for_scoring_)
+        return _response_scale_for_scoring(steps[-1][1])
     raise ValueError("The estimator does not contain fitted Pi-PLS response scaling state.")
 
 

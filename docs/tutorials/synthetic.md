@@ -31,7 +31,7 @@ flowchart TD
 ```
 
 The tutorial deliberately stops after one prediction plot. Scores, loadings, Π-PLS factorization
-plots, and selection-conditioned OOF diagnostics are introduced in the
+plots, and nested CV diagnostics are introduced in the
 [complete Pulp tutorial](pulp.md).
 
 ## Define the validation splitter
@@ -119,7 +119,7 @@ count and create the corresponding immutable search selection:
 ```
 
 The static script records that manual choice so the example is reproducible. For rule-based
-selection instead, `search.select(rule="minimum_cv_mse")` retains the smallest component count within
+selection instead, `search.select(component_selection=MinimumCVMSE())` retains the smallest component count within
 the configured CV-MSE tolerance of the path minimum; see
 [Component path and component selection](../path_selection.md#component-path-and-component-selection).
 
@@ -134,7 +134,7 @@ The same `path` object is reused for the selected presentation:
 ```
 
 `selection` is the complete immutable row $[h,r_\pi(h)]$, where $r_\pi(h)$ is the predictor rank
-already resolved by the fitted search. The selection will be passed unchanged to `refit()` if the
+already resolved by the fitted search. The selection will be passed unchanged to `fit_selected()` if the
 evidence is accepted.
 
 ### Selected component path
@@ -169,7 +169,7 @@ search configurations.
 The selected path and optional rank profile are the model-selection evidence in this workflow.
 If they make the choice unsatisfactory, revise `CHOSEN_N_COMPONENTS` and create a new selection.
 Once accepted, keep that immutable selection fixed for final refitting and any later
-selection-conditioned OOF diagnosis.
+selection-conditioned CV diagnosis.
 
 ## Refit the selected pair
 
@@ -179,7 +179,7 @@ The final estimator consumes the accepted selection:
 --8<-- "examples/02_synthetic_path_selection.py:refit-synthetic-model"
 ```
 
-`refit(selection=selection)` does not resolve the component choice again. It verifies that the
+`fit_selected(selection=selection)` does not resolve the component choice again. It verifies that the
 selection belongs to the fitted search, fits a model with exactly its component count and predictor
 rank on all training observations, and attaches the same immutable object as `model.selection_` after the
 fit succeeds. The search remains the owner of the path evidence; the returned estimator owns
@@ -200,7 +200,7 @@ The completed diagnostic result is then rendered:
 --8<-- "examples/02_synthetic_path_selection.py:plot-synthetic-predictions"
 ```
 
-![Synthetic observed versus predicted responses](../assets/generated/synthetic/observed_vs_predicted.svg)
+![Synthetic observed versus predicted responses on independent test data](../assets/generated/synthetic/observed_vs_predicted.svg)
 
 The prediction plot uses the held-out test block. `model.score(X_test, Y_test)` supplies the corresponding uniform
 average of the response-wise coefficients of determination.
@@ -215,18 +215,21 @@ from sklearn.model_selection import KFold
 from pipls import PiPLSSearchCV
 
 cv = KFold(n_splits=5, shuffle=True, random_state=0)
-search = PiPLSSearchCV(cv=cv).fit(X_train, Y_train)
+from pipls.selection import CVRank
+
+search = PiPLSSearchCV(rank_selection=CVRank(), cv=cv).fit(X_train, Y_train)
 
 path = search.component_path_
 # Inspect path before assigning chosen_n_components.
 selection = search.select(n_components=chosen_n_components)
 # For rule-based selection instead:
-# selection = search.select(rule="minimum_cv_mse")
+# from pipls.selection import MinimumCVMSE
+# selection = search.select(component_selection=MinimumCVMSE())
 # Optionally, for advanced inspection:
 rank_profile = search.predictor_rank_profile(selection.n_components)
 # Inspect the selected evidence; revise selection if needed.
 
-model = search.refit(
+model = search.fit_selected(
     X_train,
     Y_train,
     selection=selection,
@@ -240,7 +243,7 @@ final refitting must refer to exactly the same row.
 
 ## Continue with real data
 
-The [complete Pulp tutorial](pulp.md) adds selection-conditioned OOF predictions, immutable
+The [complete Pulp tutorial](pulp.md) adds nested CV predictions, immutable
 inspection objects, standard PLS-family plots, and Π-PLS-specific factorization plots.
 
 For exact signatures and advanced behavior, see:

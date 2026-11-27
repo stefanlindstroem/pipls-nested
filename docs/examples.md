@@ -24,13 +24,15 @@ datasets and their provenance, see the [dataset guide](datasets.md).
    workflow rather than a model-selection recipe; see
    [Compare response-subspace policies](#compare-response-subspace-policies).
 
-4. **`04_pulp_real_data.py` — carry out a complete manual Π-PLS analysis.** Move from component-path
-   review and explicit selection to out-of-fold review, refitting, and model interpretation. The
-   [Pulp tutorial](tutorials/pulp.md) is the guided version.
+4. **`04_pulp_real_data.py` — showcase the complete Π-PLS workflow.** Explore exhaustive CV,
+   manually choose a parsimonious component count, assess using nested CV and interpret the final model.
+   Nested CV repeats predictor-rank selection at the prescribed component count. The
+   [Pulp tutorial](tutorials/pulp.md) is the guided version, with extended calibration and
+   residual illustrations. The executable showcase renders only its representative figures.
 
-5. **`05_sugarcane_real_data.py` — regularize a spectral predictor subspace explicitly.** Fix
-   $r_\pi$ with the EPV policy, then choose the component
-   count separately and interpret the retained wavelength directions on
+5. **`05_sugarcane_real_data.py` — regularize a spectral predictor subspace explicitly.** Resolve
+   $r_\pi$ with fit-local EPV, select the component count automatically, inspect non-nested CV diagnostics,
+   and interpret the retained wavelength directions on
    [Sugarcane](datasets.md#sugarcane-spectral-integration). See the
    [EPV policy](path_selection.md#epv-policy) and the distinct roles of
    [$r_\pi$ and $h$](theory.md#interpretation-of-the-ranks).
@@ -38,7 +40,7 @@ datasets and their provenance, see the [dataset guide](datasets.md).
 6. **`06_tobacco_real_data.py` — regularize spectral rank from validation evidence.** Optimize
    $r_\pi$, but use a 20% relative tolerance to prefer a smaller retained predictor subspace when
    its CV performance remains close to the conditional optimum. Apply component-count parsimony in
-   a separate tolerance stage, then carry the selection through out-of-fold review and refitting on
+   a separate tolerance stage, inspect non-nested CV diagnostics, and interpret the final fit on
    [Tobacco](datasets.md#tobacco-spectral-integration). See
    [search-owned selection rules](path_selection.md#search-owned-selection-rules).
 
@@ -56,9 +58,9 @@ extension.
 
 ## Complete real-data analyses {#complete-real-data-analyses}
 
-Examples 04--06 are the longer reference analyses. They share the same broad sequence—review the
-search path, create one selection, inspect evidence for that selection, refit it on all observations,
-and inspect the fitted model—but differ in the kind of data and the selection strategy. Dataset
+Pulp showcases exhaustive development search, manual component selection and repeated nested
+assessment at the prescribed count. Sugarcane and Tobacco use single shuffled five-fold
+partitions for inexpensive, selection-conditioned CV diagnostics. All three interpret the final full-data model separately. Dataset
 sources, licenses, and preparation are documented in the [dataset guide](datasets.md).
 
 ## Run the examples
@@ -70,7 +72,9 @@ python -m pip install ".[examples]"
 python examples/01_pulp_quick_start.py
 ```
 
-Generated files are written below `examples/results/`. Run the complete maintained set with:
+Generated files are written below `examples/results/`. The quick-start, synthetic and Pulp
+tutorial renderers execute these same examples with SVG output, rather than duplicating their
+modeling and representative chart construction. Run the complete maintained set with:
 
 ```bash
 make examples
@@ -79,8 +83,10 @@ make examples
 The longer examples are separate from `make check` because they are application workflows rather
 than package tests.
 
-The component paths and same-search out-of-fold reports used here are model-development evidence,
-not independent post-selection validation. Applications with grouped, temporal, or otherwise
+Component paths and selection-conditioned CV reports are model-development evidence,
+not independent post-selection validation. Nested reports assess the selection procedure actually
+repeated in each outer training partition; a manually prescribed count remains conditional if
+it was chosen using the assessed data. Applications with grouped, temporal, or otherwise
 structured data should supply an appropriate splitter. See
 [Path and selection](path_selection.md) for search and selection contracts and
-[OOF diagnostics](oof_diagnostics.md) for selection-conditioned OOF reporting.
+[OOF diagnostics](oof_diagnostics.md) for nested and selection-conditioned CV reporting.

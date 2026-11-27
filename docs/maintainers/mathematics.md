@@ -234,7 +234,8 @@ regression maps, or predictions rather than raw basis columns.
 ## Path-selection boundary
 
 For path selection, let $r_{\mathrm{num,min}}$ be the minimum predictor rank verified after
-fold-local pipeline preprocessing and terminal-estimator centering/scaling. The hard/default path
+pipeline preprocessing and terminal-estimator centering/scaling over the training folds and refit
+partition. The hard/default integer path
 ceiling is
 
 \begin{equation}
@@ -258,17 +259,8 @@ r_{\pi,\mathrm{max}}
 
 Otherwise $r_{\pi,\mathrm{max}}=r_{\pi,\mathrm{hard}}$.
 
-The EPV-inspired policy is separate. For `predictor_rank_values="epv"`, its nominal full-sample
-rank is
-
-\begin{equation}
-r_{\pi,\mathrm{epv}}
-=
-\min\left[p,\left\lceil\frac{n}{c}\right\rceil\right],
-\end{equation}
-
-and the evaluated fixed rank is clipped only by $r_{\pi,\mathrm{max}}$. The samples-per-rank
-quantity $c$ does not restrict ordinary automatic or exhaustive search.
-
-These search policies are package contracts around the fixed model rather than part of the
-mathematical definition above.
+The default `EPVRank` policy resolves predictor rank independently in each fitting partition,
+using the sample count and verified numerical rank of that partition, with an optional user cap.
+See the [rank formula](../api/regression.md). The common minimum limits component feasibility only.
+`CVRank` instead evaluates integer-rank candidates over the admissible triangular surface, and
+`FixedRank` prescribes a single integer rank. EPV does not cap integer-rank optimization.

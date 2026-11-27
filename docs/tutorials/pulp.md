@@ -1,34 +1,17 @@
 # Pulp: a complete Π-PLS workflow
 
-This tutorial applies a complete Π-PLS workflow to a real multivariate dataset. It assumes that
-`PiPLSSearchCV`, `component_path_`, and fixed-model fitting are already familiar from
-[Inspect a manually selected Π-PLS model with synthetic data](synthetic.md). The focus here is an
-interior predictor-rank result, selection-conditioned out-of-fold (OOF) predictions, and
-interpretation of the accepted model.
-
-For ordinary use, the main model-complexity parameter is the paired-mode count $h$
-(`n_components`). The component path varies $h$ while the default search conditionally resolves the
-retained predictor rank $r_\pi$ at each value. Advanced users can inspect or constrain $r_\pi$ when
-needed.
-
-The workflow is shown below. If the component path or conditional rank evidence is unsatisfactory,
-revise the selection before OOF diagnosis or refitting.
+This showcase develops a parsimonious Π-PLS model through exhaustive search, manual
+component selection, nested CV assessment at the prescribed count, and interpretation of the
+final fitted model.
 
 ```mermaid
 flowchart TD
-    load["Load Pulp data"]
-    search["Fit search"]
-    path["Inspect component path"]
-    select["Choose component count and create selection"]
-    review["Inspect selected path; optionally inspect rank profile"]
-    accept["Accept selection"]
-    oof["Inspect selection-conditioned OOF diagnostics"]
-    refit["Refit the same selection"]
-    analyze["Inspect the fitted model"]
-    render["Render reports"]
-
-    load --> search --> path --> select --> review --> accept --> oof --> refit --> analyze --> render
-    review -. "revise" .-> select
+    load[Load Pulp data] --> search[Exhaustive search]
+    search --> path[Inspect component path]
+    path --> choice[Manually choose component count]
+    choice --> nested[Nested CV assessment]
+    nested --> model[Fit selected model]
+    model --> interpretation[Final-model interpretation]
 ```
 
 ## Setup
@@ -75,20 +58,20 @@ The named loader returns immutable matrices together with scientific predictor a
 The resulting arrays have shapes `(46, 14)` and `(46, 8)`. The same loader works from a source
 checkout, wheel, or source distribution and applies no preprocessing.
 
-## Fit the search and inspect the component path { #retrieve-selection-evidence }
+## Explore model complexity { #retrieve-selection-evidence }
 
-Fit the search and retrieve the conditioned component path without creating a selection:
+Evaluate all feasible predictor ranks and component counts with ten repetitions of five-fold
+CV. For each component count the search retains the best predictor rank under its default
+rank tolerance. No automatic final refit is requested.
 
 ```python
---8<-- "examples/04_pulp_real_data.py:inspect-pulp-component-path"
+--8<-- "examples/04_pulp_real_data.py:pulp-exhaustive-search"
 ```
 
-The search evaluates admissible paired-mode counts $h$ and retains one conditional predictor rank
-$r_\pi$ at each count. Thus, `component_path_` is the PLS-like one-dimensional view of
-cross-validated prediction error versus `n_components`. This analysis uses ten repeated five-fold
-partitions, so each candidate is assessed on 50 materialized validation splits.
+![Pulp exhaustive search domain](../assets/generated/pulp/search_domain.svg)
 
-Render the path before fixing a component count:
+The script prints the conditioned component path before the manual choice. Its rendering
+section produces the corresponding figure from the same numerical evidence:
 
 ```python
 --8<-- "examples/04_pulp_real_data.py:define-pulp-component-path-plotter"
@@ -100,38 +83,15 @@ Render the path before fixing a component count:
 
 ![Pulp component path before selection](../assets/generated/pulp/component_path.svg)
 
-The mean CV-MSE falls substantially through three components and is nearly flat thereafter. The
-bars show one population standard deviation across the materialized validation splits on either
-side of each mean. They describe split-to-split variability; they are not confidence intervals and
-do not enter selection.
+## Choose a parsimonious model
 
-## Choose the component count and create the selection
-
-After inspecting the path, identify the elbow point, record the corresponding count, and create the immutable selection:
+The mean standardized CV-MSE decreases from approximately 0.590 at one component to
+0.381 at two and 0.258 at three. Additional components do not improve the mean error in
+this search. We choose three components manually; the conditioned predictor rank is nine.
 
 ```python
---8<-- "examples/04_pulp_real_data.py:choose-pulp-selection"
+--8<-- "examples/04_pulp_real_data.py:fit-pulp-model"
 ```
-
-For rule-based selection, `search.select(rule="best_score")` returns the row with the best configured
-score, while `search.select(rule="minimum_cv_mse")` returns the smallest component count within the
-supplied tolerances of the exact path minimum. With the default scorer, best score is equivalent to
-minimum mean response-standardized CV-MSE.
-
-## Inspect the selected path and optional conditional rank profile
-
-Optionally retrieve predictor-rank evidence conditional on the chosen component count; the same
-`path` object is reused for the selected presentation:
-
-```python
---8<-- "examples/04_pulp_real_data.py:inspect-pulp-selected-evidence"
-```
-
-The selected path is numerically identical to the first path; the second presentation adds the
-orange chosen-row marker. The profile exposes the evaluated predictor ranks at the selected
-component count.
-
-### Selected component path
 
 ```python
 --8<-- "examples/04_pulp_real_data.py:plot-pulp-selected-component-path"
@@ -139,91 +99,78 @@ component count.
 
 ![Pulp selected component path](../assets/generated/pulp/selected_component_path.svg)
 
-The orange diamond marks the three-component selection; its conditionally selected predictor
-rank is 9.
+![Pulp predictor-rank profile at three components](../assets/generated/pulp/predictor_rank_profile.svg)
 
-### Optional: conditional predictor-rank profile
+The orange diamond marks the selected configuration. Error bars are population standard
+deviations across validation folds, not confidence intervals. The rank profile shows the
+conditional rank choice at the manually selected count. See
+[Path and selection](../path_selection.md) for the selection contract.
 
-```python
---8<-- "examples/04_pulp_real_data.py:plot-pulp-rank-profile"
-```
-
-![Pulp predictor-rank profile](../assets/generated/pulp/predictor_rank_profile.svg)
-
-Most users can stop at the component path. For advanced inspection,
-`profile.reference_selection` identifies the exact minimum-CV-MSE predictor rank at the chosen
-$h$, whereas `profile.selection` identifies the smallest evaluated rank admitted by the configured
-tolerance. Both are rank 9 here.
-
-For these 46 observations and 14 predictors, the default search is exhaustive over the complete
-fold-feasible predictor-rank domain, from 3 through 14 at the selected $h=3$. Alternative ways to
-restrict or fix predictor rank are advanced configuration choices and are documented separately in
-[Predictor-rank policies](../path_selection.md#predictor-rank-policies).
-
-The selected path and optional rank profile are the model-selection evidence used here. If they make
-the chosen component count unsatisfactory, revise `CHOSEN_N_COMPONENTS` and create a new selection.
-Once accepted, keep the selection fixed through OOF diagnosis and final refitting.
-
-## Inspect selection-conditioned OOF behavior
-
-The OOF report consumes the exact selection already inspected above rather than resolving the
-component count again:
+## Nested CV assessment
 
 ```python
---8<-- "examples/04_pulp_real_data.py:pulp-oof-predictions"
+--8<-- "examples/04_pulp_real_data.py:pulp-nested-assessment"
 ```
 
-`oof_report()` reuses the stored search splits and recomputes predictions for the selected model. Under
-the ten repeated five-fold partitions used here, each observation therefore contributes ten predictions, which
-are averaged in the report. See [OOF diagnostics](../oof_diagnostics.md) for split provenance, repeated-CV
-averaging, coverage, and interpretation.
+The assessment keeps the manually prescribed component count fixed and independently
+optimizes predictor rank in each outer training partition. It reports Nested CV-MSE and
+Nested CV-R² over 50 outer folds, with population standard deviations. It does not repeat
+human component selection. Each observation receives ten outer predictions, averaged for
+diagnostic plotting. Metrics of those averages differ from mean individual-fold scores.
+If the count was chosen by inspecting these same data, the
+nested result remains conditional on that choice; for independent assessment of the fixed-count
+procedure the count must be specified independently of the assessed data. An independent test
+set is another option for assessing the completed exploratory model. Do not tune the count
+using outer scores and then report those same scores as independent predictive evidence.
+The component path and rank profile still show ordinary inner CV-MSE, not nested error.
+The assessment does not claim exact reproduction of the companion paper's automatic procedure.
 
-All diagnostics in this section are **selection-conditioned OOF diagnostics** for the accepted selection.
-They describe validation behavior under the stored search splits; they are not independent post-selection or
-external-test results.
+For cheaper non-nested, selection-conditioned diagnostics, see Example 05 in
+[Examples](../examples.md).
 
-Convert the averaged predictions to an immutable diagnostic result before refitting:
+## Inspect nested CV predictions
 
 ```python
 --8<-- "examples/04_pulp_real_data.py:pulp-oof-inspection-results"
 ```
 
-
-### Observed versus predicted
+### Observed versus nested CV-predicted responses
 
 ```python
---8<-- "tools/render_pulp_tutorial.py:render-pulp-observed-vs-predicted"
+--8<-- "examples/04_pulp_real_data.py:render-pulp-observed-vs-predicted"
 ```
 
-![Pulp observed versus predicted](../assets/generated/pulp/observed_vs_predicted.svg)
+![Pulp observed versus nested CV-predicted responses](../assets/generated/pulp/observed_vs_predicted.svg)
 
 The response series differ in how tightly they follow the identity line. The figure shows all eight
 responses.
 
-See [Observed versus predicted](../model_inspection.md#observed-versus-predicted).
+See [Observed responses versus model outputs](../model_inspection.md#observed-versus-predicted).
 
-### Residual versus predicted
+### Residuals versus nested CV-predicted responses
+
+This additional documentation illustration uses the same nested predictions as the showcase.
 
 ```python
 --8<-- "tools/render_pulp_tutorial.py:render-pulp-residuals-vs-predicted"
 ```
 
-![Pulp residual versus predicted](../assets/generated/pulp/residuals_vs_predicted.svg)
+![Pulp residuals versus nested CV-predicted responses](../assets/generated/pulp/residuals_vs_predicted.svg)
 
 No dominant global curvature is apparent across the displayed responses. The zero line is
 descriptive; it does not establish a formal variance model or calibration claim.
 
-See [Residuals versus predicted](../model_inspection.md#residuals-versus-predicted).
+See [Residuals versus model outputs](../model_inspection.md#residuals-versus-predicted).
 
-### Response-wise OOF *R*²
+### Response-wise nested CV *R*²
 
 ```python
---8<-- "tools/render_pulp_tutorial.py:render-pulp-oof-response-r2"
+--8<-- "examples/04_pulp_real_data.py:render-pulp-oof-response-r2"
 ```
 
-![Pulp response-wise OOF R²](../assets/generated/pulp/oof_response_r2.svg)
+![Pulp response-wise nested CV R²](../assets/generated/pulp/oof_response_r2.svg)
 
-Response-wise $R^2$ summarizes how closely the averaged OOF predictions reproduce each observed
+Response-wise $R^2$ summarizes how closely the averaged nested CV predictions reproduce each observed
 response. Values near 1 indicate strong agreement, $R^2=0$ corresponds to the observed-mean
 reference, and negative values indicate prediction poorer than that reference. The values are not
 averages of foldwise $R^2$ values.
@@ -231,17 +178,18 @@ averages of foldwise $R^2$ values.
 See [Response-wise coefficient of determination](../model_inspection.md#response-r2).
 
 
-## Refit the accepted selection
+## Inspect the refitted selection
 
-After the selection has been accepted and its optional OOF diagnostics inspected, fit the exact
-same selection on all 46 development observations:
+Fit the selected model on all 46 development observations:
 
 ```python
---8<-- "examples/04_pulp_real_data.py:fit-pulp-model"
+--8<-- "examples/04_pulp_real_data.py:pulp-final-refit"
 ```
 
-`refit(selection=selection)` fits the selected component and predictor ranks and stores the exact
-immutable selection as `model.selection_`. The returned
+The model uses all 46 development observations. Reuse it for calibration and
+latent-structure inspection.
+
+The manual refit stores the immutable selection as `model.selection_`. The returned
 [`PiPLSRegression`](../api/regression.md#pipls.PiPLSRegression) supplies predictions and fitted-model
 inspection.
 
@@ -269,7 +217,7 @@ result objects. The full catalogue is in [Model inspection](../model_inspection.
 
 ## Interpret representative fitted-model plots
 
-The remaining figures show the usual PLS-family latent structure and the Π-PLS-specific pairing of
+The representative fitted-model figures show the PLS-family latent structure and the Π-PLS-specific pairing of
 predictor and response directions. Interpret relative patterns within and across paired components,
 not individual plotted entries as standalone effects.
 
@@ -281,12 +229,13 @@ not individual plotted entries as standalone effects.
 the score-loading biplot:
 
 ```python
---8<-- "tools/render_pulp_tutorial.py:render-pulp-biplot"
+--8<-- "examples/04_pulp_real_data.py:render-pulp-biplot"
 ```
 
 ![Pulp score-loading biplot](../assets/generated/pulp/biplot.svg)
 
-The helper is local to the example; the reusable Π-PLS interface is `biplot_coordinates()`.
+The biplot drawing helper is confined to the examples; the reusable Π-PLS numerical interface is
+`biplot_coordinates()`.
 
 The three length descriptors point in closely similar directions in the displayed plane, while
 `Shives` contrasts with several C descriptors. These are loading-pattern relationships under the
@@ -302,15 +251,12 @@ See [Score-loading biplot](../model_inspection.md#score-loading-biplot) and
 The grouped bars are constructed directly from `factors.predictor_directions`:
 
 ```python
---8<-- "tools/render_pulp_tutorial.py:render-pulp-predictor-directions"
+--8<-- "examples/04_pulp_real_data.py:render-pulp-predictor-directions"
 ```
 
 ![Pulp predictor directions](../assets/generated/pulp/predictor_directions.svg)
 
-The dominant entries differ by component: the first direction emphasizes `Shives` and selected
-fibrillation or length descriptors, the second emphasizes length descriptors, and the third is
-strongly associated with `Fines B`. Only relative within-component patterns should be interpreted;
-the signs follow the TI-positive display convention defined above.
+Compare the relative entries within each paired mode, using the TI-positive display convention.
 
 The columns of $\mathbf{P}$ and $\mathbf{Q}$ are paired orthonormal predictor and response directions,
 and $\mathbf{D}$ scales each pair in $\mathbf{P}\mathbf{D}\mathbf{Q}^{\mathsf T}$. Predictor directions
@@ -324,23 +270,23 @@ rank 9 does not create nine plotted modes. See
 The grouped bars are constructed directly from `factors.weighted_response_directions`:
 
 ```python
---8<-- "tools/render_pulp_tutorial.py:render-pulp-weighted-response-directions"
+--8<-- "examples/04_pulp_real_data.py:render-pulp-weighted-response-directions"
 ```
 
 ![Pulp weighted response directions](../assets/generated/pulp/weighted_response_directions.svg)
 
-The first component has its largest absolute entries for `TI`, `TEA`, `Tear index`, and `TSI`.
-The second component is most pronounced for `Density`, `Tear index` and `s`, while the third contrasts `CSF`, `Tear index`,
-and `Elongation`. Because column $k$ of $\mathbf{Q}\mathbf{D}$ is $D_kQ_{:k}$, it combines each
+Because column $k$ of $\mathbf{Q}\mathbf{D}$ is $D_kQ_{:k}$, it combines each
 response direction with the dilation of its paired latent mode and shows direction and strength.
 
 For the separate quantities, see [Dilation](../model_inspection.md#dilation),
 [Response directions](../model_inspection.md#response-directions), and
 [Weighted response directions](../model_inspection.md#weighted-response-directions).
 
-## Inspect the final fitted model
+## Extended inspection of the final fitted model {#inspect-the-final-fitted-model}
 
-The OOF section above asks how the accepted selection behaves under the stored validation splits.
+These calibration illustrations are generated for the documentation, not by the default
+numbered showcase. The nested CV diagnostics above describe held-out predictions from models with independently
+selected predictor ranks and the prescribed component count.
 After refitting, the question changes: how closely does the single final model fitted to all 46
 development observations represent those same observations? All diagnostics in this section are
 therefore **training-fit diagnostics**, not held-out or external predictive evidence.
@@ -348,7 +294,7 @@ therefore **training-fit diagnostics**, not held-out or external predictive evid
 Compute prediction diagnostics from the fitted values while preserving that provenance explicitly:
 
 ```python
---8<-- "examples/04_pulp_real_data.py:pulp-final-fit-diagnostics"
+--8<-- "tools/render_pulp_tutorial.py:pulp-final-fit-diagnostics"
 ```
 
 ### Standardized observed versus fitted responses
@@ -361,7 +307,7 @@ standardized observed and fitted values.
 
 The common scale makes relative scatter around the identity line comparable across responses even
 though their original physical units differ. See
-[Observed versus predicted](../model_inspection.md#observed-versus-predicted).
+[Observed responses versus model outputs](../model_inspection.md#observed-versus-predicted).
 
 ### Response-wise fitted *R*²
 
@@ -376,8 +322,7 @@ R_j^2 = 1 -
 
 ![Pulp final-fit response-wise R²](../assets/generated/pulp/final_fit_r2.svg)
 
-For this selected model, the fitted $R^2$ values are approximately 0.81--0.96 across the eight
-responses. See [Response-wise coefficient of determination](../model_inspection.md#response-r2).
+The figure reports the fitted $R^2$ for each response. See [Response-wise coefficient of determination](../model_inspection.md#response-r2).
 
 ### Standardized residual distribution
 
@@ -392,16 +337,19 @@ appropriate follow-up when a particular response needs closer diagnosis.
 
 ## Reproduce this tutorial
 
-The analysis and selection snippets are maintained in `examples/04_pulp_real_data.py`. The repeated
-search is the deliberately expensive tutorial workflow; run the complete example from the repository
-root:
+The analysis and selection snippets are maintained in `examples/04_pulp_real_data.py`. The
+exhaustive search and nested assessment form the showcase workflow; run the complete example
+from the repository root:
 
 ```bash
 python examples/04_pulp_real_data.py
 ```
 
-Standalone documentation-figure recipes are maintained in `tools/render_pulp_tutorial.py`; run
-`make docs-figures` to regenerate the rendered documentation figures. See
+The documentation renderer `tools/render_pulp_tutorial.py` executes the same numbered example
+once, producing the representative figures as SVG rather than PDF. It reuses the returned
+analysis results for the extended residual and calibration illustrations and the tolerance
+illustrations in [Path and selection](../path_selection.md). Only the distinct EPV illustration
+requires an additional search. Run `make docs-figures` to regenerate the figures. See
 [Documentation reproducibility](../reproducibility.md#documentation-reproducibility) for the strict
 build and source-distribution checks.
 

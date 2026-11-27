@@ -14,7 +14,8 @@ X, Y = data.X, data.Y
 # --8<-- [end:load-pulp-data]
 
 # --8<-- [start:fit-selected-pulp-model]
-model = PiPLSSearchCV().fit(X, Y).refit(X, Y, rule="minimum_cv_mse")
+search = PiPLSSearchCV().fit(X, Y)
+model = search.best_estimator_
 
 diagnostics = prediction_diagnostics(
     Y,
@@ -38,21 +39,26 @@ axis.plot(limits, limits, "--", color="0.4")
 axis.set_xlim(limits)
 axis.set_ylim(limits)
 axis.set_aspect("equal", adjustable="box")
-axis.set_xlabel("Observed response, standardized")
-axis.set_ylabel("Fitted response, standardized")
+axis.set_xlabel("Observed response (standardized)")
+axis.set_ylabel("Fitted response (standardized)")
 axis.set_title(
     rf"Pulp $\Pi$-PLS fit; mean standardized RMSE = {mean_standardized_rmse:.2f}"
 )
 axis.grid(alpha=0.2)
 # --8<-- [end:plot-standardized-fitted-values]
 
-output_path = Path(__file__).resolve().parent / "results" / "pulp_quick_start.pdf"
-figure.savefig(output_path)
+# The documentation renderer supplies an SVG path; ordinary runs produce PDF.
+output_path = globals().get(
+    "OUTPUT_PATH", Path(__file__).resolve().parent / "results" / "pulp_quick_start.pdf"
+)
+output_path.parent.mkdir(parents=True, exist_ok=True)
+metadata = {"Creator": "Pi-PLS repository", "Date": None} if output_path.suffix == ".svg" else None
+figure.savefig(output_path, metadata=metadata)
 plt.close(figure)
 
 print(
     "Selected model: "
-    f"n_components={model.n_components}, predictor_rank={model.predictor_rank}"
+    f"n_components={model.n_components}, predictor_rank={model.predictor_rank_}"
 )
 print(f"Mean response-wise standardized RMSE: {mean_standardized_rmse:.3f}")
-print(f"Wrote PDF figure to {output_path}")
+print(f"Wrote figure to {output_path}")

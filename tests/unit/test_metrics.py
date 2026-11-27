@@ -8,6 +8,7 @@ from pipls.metrics import (
     neg_response_standardized_mse,
     response_standardized_mse,
 )
+from pipls.selection import FixedRank
 
 
 def test_response_standardized_metric_uses_training_response_scale_when_scale_is_false() -> None:
@@ -15,7 +16,7 @@ def test_response_standardized_metric_uses_training_response_scale_when_scale_is
     y = np.array([0.0, 1.0, 2.0, 3.0, 5.0, 8.0, 13.0, 21.0])
     model = PiPLSRegression(
         n_components=1,
-        predictor_rank=1,
+        rank_selection=FixedRank(1),
         scale=False,
     ).fit(X, y)
 

@@ -8,7 +8,7 @@ import pytest
 
 from pipls.component_path import PiPLSSelection
 from pipls.decomposition import PiPLSDecomposition
-from pipls.validation import PiPLSOOFReport
+from pipls.validation import PiPLSFoldResult, PiPLSOOFReport
 
 
 def _selection() -> PiPLSSelection:
@@ -115,15 +115,18 @@ def test_decomposition_makes_defensive_read_only_copies_and_preserves_pickle() -
 
 
 def test_oof_report_freezes_arrays_and_preserves_pickle() -> None:
-    selection = _selection()
+    fold = PiPLSFoldResult(
+        train_indices=np.array([1]), validation_indices=np.array([0, 2]),
+        predictions=np.array([[1.0, 2.0], [3.0, 4.0]]), response_scale=np.ones(2),
+        n_components=1, predictor_rank=1, epv_parameters=None, mse=0.25, r2=0.25,
+    )
     report = PiPLSOOFReport(
-        selection=selection,
+        fold_results=(fold, fold),
         oof_predictions=np.array([[1.0, 2.0], [np.nan, np.nan], [3.0, 4.0]]),
-        oof_prediction_counts=np.array([1, 0, 2], dtype=np.int64),
+        oof_prediction_counts=np.array([2, 0, 2], dtype=np.int64),
         pooled_oof_r2=0.25,
     )
 
-    assert report.selection == selection
     assert type(report.has_complete_oof_coverage) is bool
     assert not report.oof_predictions.flags.writeable
     assert not report.oof_prediction_counts.flags.writeable
@@ -131,7 +134,7 @@ def test_oof_report_freezes_arrays_and_preserves_pickle() -> None:
 
     restored = pickle.loads(pickle.dumps(report))
     assert isinstance(restored, PiPLSOOFReport)
-    assert restored.selection == report.selection
+    assert len(restored.fold_results) == 2
     assert not restored.oof_predictions.flags.writeable
     assert not restored.oof_prediction_counts.flags.writeable
     np.testing.assert_array_equal(

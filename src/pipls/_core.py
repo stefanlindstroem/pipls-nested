@@ -17,6 +17,7 @@ from sklearn.utils.extmath import randomized_svd
 FloatArray = NDArray[np.float64]
 SVDSolver = Literal["full", "randomized", "auto"]
 ResolvedSVDSolver = Literal["full", "randomized"]
+PredictorDecomposition = tuple[FloatArray, int, bool, float, ResolvedSVDSolver]
 ResponseSubspace = Literal["cross_covariance", "least_squares"]
 _AUTO_RANDOMIZED_MIN_DIMENSION = 500
 _AUTO_RANDOMIZED_MIN_ENTRIES = 1_000_000
@@ -139,6 +140,7 @@ def fit_pipls_core(
     response_subspace: ResponseSubspace = "cross_covariance",
     svd_solver: SVDSolver = "full",
     random_state: int | np.random.RandomState | None = 0,
+    predictor_decomposition: PredictorDecomposition | None = None,
 ) -> PiPLSCoreResult:
     r"""Fit the fixed-parameter Π-PLS core to preprocessed matrices.
 
@@ -164,6 +166,9 @@ def fit_pipls_core(
         Integer seed, NumPy ``RandomState`` instance, or ``None``. An integer
         gives reproducible randomized SVD; ``None`` uses NumPy's global random
         state, following scikit-learn convention.
+    predictor_decomposition:
+        Private, verified exact predictor decomposition of the same preprocessed X.
+        When supplied, reuse its retained basis rather than factor X again.
 
     Returns
     -------
@@ -208,11 +213,15 @@ def fit_pipls_core(
         x_rank_is_exact,
         rank_tolerance,
         predictor_svd_solver,
-    ) = _decompose_predictors(
-        X_array,
-        predictor_rank=r_pi,
-        svd_solver=svd_solver,
-        random_state=random_state,
+    ) = (
+        _decompose_predictors(
+            X_array,
+            predictor_rank=r_pi,
+            svd_solver=svd_solver,
+            random_state=random_state,
+        )
+        if predictor_decomposition is None
+        else predictor_decomposition
     )
     if r_pi > x_rank:
         raise _PredictorRankInfeasibleError(
@@ -222,9 +231,31 @@ def fit_pipls_core(
             tolerance=rank_tolerance,
         )
 
+    return _fit_from_predictor_basis(
+        X_array,
+        Y_array,
+        decomposition=(
+            Pi[:, :r_pi], x_rank, x_rank_is_exact, rank_tolerance, predictor_svd_solver
+        ),
+        n_components=h,
+        response_subspace=resolved_response_subspace,
+    )
+
+
+def _fit_from_predictor_basis(
+    X_array: FloatArray,
+    Y_array: FloatArray,
+    *,
+    decomposition: PredictorDecomposition,
+    n_components: int,
+    response_subspace: ResponseSubspace,
+) -> PiPLSCoreResult:
+    """Complete the numerical construction with an already verified predictor basis."""
+    Pi, x_rank, x_rank_is_exact, rank_tolerance, predictor_svd_solver = decomposition
+    h = n_components
     Z = X_array @ Pi
 
-    if resolved_response_subspace == "cross_covariance":
+    if response_subspace == "cross_covariance":
         C = _cross_covariance_response_basis(
             Z,
             Y_array,
@@ -270,7 +301,7 @@ def _decompose_predictors(
     predictor_rank: int,
     svd_solver: SVDSolver,
     random_state: int | np.random.RandomState | None,
-) -> tuple[FloatArray, int, bool, float, ResolvedSVDSolver]:
+) -> PredictorDecomposition:
     """Return the retained predictor basis and verified rank evidence."""
 
     X_array = _as_finite_matrix(X, name="X")

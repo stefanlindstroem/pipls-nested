@@ -14,8 +14,11 @@ from numpy.typing import ArrayLike, NDArray
 from sklearn.base import clone
 from sklearn.utils import _safe_indexing
 
+from ._core import PredictorDecomposition
 from ._model_selection import CVSplit
+from ._sklearn_compat import _terminal_pipeline_estimator
 from .metrics import _response_scale_for_scoring, _response_standardized_mse
+from .selection import FixedRank
 
 FloatArray = NDArray[np.float64]
 Scorer = Callable[[Any, ArrayLike, ArrayLike], float]
@@ -24,13 +27,13 @@ WarningCategory = type[Warning]
 
 @dataclass(frozen=True)
 class _PiPLSCandidate:
-    """One admissible Π-PLS hyperparameter pair."""
+    """One admissible configuration; None inherits the template EPV rule."""
 
     n_components: int
-    predictor_rank: int
+    predictor_rank: int | None
 
     @property
-    def key(self) -> tuple[int, int]:
+    def key(self) -> tuple[int, int | None]:
         """Return the stable cache key for this candidate."""
 
         return self.n_components, self.predictor_rank
@@ -44,9 +47,11 @@ class _PiPLSCandidateResult:
     split_response_standardized_mse: FloatArray
     split_fit_times: FloatArray
     split_score_times: FloatArray
+    split_predictor_ranks: NDArray[np.intp]
 
 
-CandidateCache = dict[tuple[int, int], _PiPLSCandidateResult]
+CandidateCache = dict[tuple[int, int | None], _PiPLSCandidateResult]
+FoldDecompositions = tuple[PredictorDecomposition | None, ...]
 
 
 def _evaluate_candidate_batch(
@@ -55,19 +60,20 @@ def _evaluate_candidate_batch(
     cache: CandidateCache,
     template: Any,
     n_components_key: str,
-    predictor_rank_key: str,
+    rank_selection_key: str,
     scorer: Scorer | None,
     use_default_scoring: bool,
     X: ArrayLike,
     y: ArrayLike,
     splits: tuple[CVSplit, ...],
+    predictor_decompositions: FoldDecompositions,
     n_jobs: int | None,
     ignored_warning_categories: tuple[WarningCategory, ...] = (),
 ) -> None:
     """Evaluate uncached candidates and update ``cache`` in input order."""
 
     pending: list[_PiPLSCandidate] = []
-    seen: set[tuple[int, int]] = set()
+    seen: set[tuple[int, int | None]] = set()
     for candidate in candidates:
         if candidate.key in cache or candidate.key in seen:
             continue
@@ -83,12 +89,13 @@ def _evaluate_candidate_batch(
                 candidate=candidate,
                 template=template,
                 n_components_key=n_components_key,
-                predictor_rank_key=predictor_rank_key,
+                rank_selection_key=rank_selection_key,
                 scorer=scorer,
                 use_default_scoring=use_default_scoring,
                 X=X,
                 y=y,
                 splits=splits,
+                predictor_decompositions=predictor_decompositions,
                 ignored_warning_categories=ignored_warning_categories,
             )
             for candidate in pending
@@ -103,12 +110,13 @@ def _evaluate_candidate(
     candidate: _PiPLSCandidate,
     template: Any,
     n_components_key: str,
-    predictor_rank_key: str,
+    rank_selection_key: str,
     scorer: Scorer | None,
     use_default_scoring: bool,
     X: ArrayLike,
     y: ArrayLike,
     splits: tuple[CVSplit, ...],
+    predictor_decompositions: FoldDecompositions,
     ignored_warning_categories: tuple[WarningCategory, ...],
 ) -> _PiPLSCandidateResult:
     """Evaluate one candidate on every materialized split."""
@@ -117,10 +125,10 @@ def _evaluate_candidate(
     split_mse = np.empty(len(splits), dtype=np.float64)
     split_fit_times = np.empty(len(splits), dtype=np.float64)
     split_score_times = np.empty(len(splits), dtype=np.float64)
-    params = {
-        n_components_key: candidate.n_components,
-        predictor_rank_key: candidate.predictor_rank,
-    }
+    split_predictor_ranks = np.empty(len(splits), dtype=np.intp)
+    params: dict[str, Any] = {n_components_key: candidate.n_components}
+    if candidate.predictor_rank is not None:
+        params[rank_selection_key] = FixedRank(candidate.predictor_rank)
 
     for split_index, (train, validation) in enumerate(splits):
         estimator = clone(template).set_params(**params)
@@ -134,8 +142,11 @@ def _evaluate_candidate(
             X_train,
             y_train,
             ignored_warning_categories=ignored_warning_categories,
+            predictor_decomposition=predictor_decompositions[split_index],
         )
         split_fit_times[split_index] = perf_counter() - fit_started
+        fitted_regression = _terminal_pipeline_estimator(estimator)
+        split_predictor_ranks[split_index] = int(fitted_regression.predictor_rank_)
 
         score_started = perf_counter()
         prediction = estimator.predict(X_validation)
@@ -165,89 +176,8 @@ def _evaluate_candidate(
         split_response_standardized_mse=split_mse,
         split_fit_times=split_fit_times,
         split_score_times=split_score_times,
+        split_predictor_ranks=split_predictor_ranks,
     )
-
-
-def _ordered_oof_predictions(
-    *,
-    candidate: _PiPLSCandidate,
-    template: Any,
-    n_components_key: str,
-    predictor_rank_key: str,
-    X: ArrayLike,
-    y: ArrayLike,
-    splits: tuple[CVSplit, ...],
-    n_jobs: int | None,
-    ignored_warning_categories: tuple[WarningCategory, ...] = (),
-) -> tuple[FloatArray, NDArray[np.intp]]:
-    """Fit one fixed candidate on each split and return ordered predictions.
-
-    Rows validated more than once are averaged. Rows never used for validation are
-    filled with NaN and have a zero entry in ``prediction_counts``.
-    """
-
-    params = {
-        n_components_key: candidate.n_components,
-        predictor_rank_key: candidate.predictor_rank,
-    }
-    split_results = cast(
-        list[tuple[NDArray[np.intp], FloatArray]],
-        Parallel(n_jobs=n_jobs)(
-            delayed(_fit_predict_split)(
-                template=template,
-                params=params,
-                X=X,
-                y=y,
-                train=train,
-                validation=validation,
-                ignored_warning_categories=ignored_warning_categories,
-            )
-            for train, validation in splits
-        ),
-    )
-
-    y_array = np.asarray(y)
-    n_samples = int(y_array.shape[0])
-    n_targets = 1 if y_array.ndim == 1 else int(y_array.shape[1])
-    prediction_sum = np.zeros((n_samples, n_targets), dtype=np.float64)
-    prediction_counts = np.zeros(n_samples, dtype=np.intp)
-
-    for validation, prediction in split_results:
-        prediction_sum[validation] += prediction
-        prediction_counts[validation] += 1
-
-    predictions = np.full((n_samples, n_targets), np.nan, dtype=np.float64)
-    covered = prediction_counts > 0
-    predictions[covered] = prediction_sum[covered] / prediction_counts[covered, None]
-    return predictions, prediction_counts
-
-
-def _fit_predict_split(
-    *,
-    template: Any,
-    params: dict[str, int],
-    X: ArrayLike,
-    y: ArrayLike,
-    train: NDArray[np.intp],
-    validation: NDArray[np.intp],
-    ignored_warning_categories: tuple[WarningCategory, ...],
-) -> tuple[NDArray[np.intp], FloatArray]:
-    """Fit and predict one split for ordered OOF aggregation."""
-
-    estimator = clone(template).set_params(**params)
-    X_train = _safe_indexing(X, train)
-    y_train = _safe_indexing(y, train)
-    X_validation = _safe_indexing(X, validation)
-    _fit_with_ignored_warnings(
-        estimator,
-        X_train,
-        y_train,
-        ignored_warning_categories=ignored_warning_categories,
-    )
-    prediction = np.asarray(estimator.predict(X_validation), dtype=np.float64)
-    if prediction.ndim == 1:
-        prediction = prediction.reshape(-1, 1)
-    return validation.copy(), prediction
 
 
 def _fit_with_ignored_warnings(
@@ -256,10 +186,17 @@ def _fit_with_ignored_warnings(
     y: ArrayLike,
     *,
     ignored_warning_categories: tuple[WarningCategory, ...] = (),
+    predictor_decomposition: PredictorDecomposition | None = None,
+    **fit_params: Any,
 ) -> None:
     """Fit one estimator while ignoring only caller-owned warning categories."""
 
     with warnings.catch_warnings():
         for category in ignored_warning_categories:
             warnings.simplefilter("ignore", category)
-        estimator.fit(X, y)
+        if predictor_decomposition is None:
+            estimator.fit(X, y, **fit_params)
+        else:
+            estimator._fit_with_predictor_decomposition(
+                X, y, predictor_decomposition=predictor_decomposition, **fit_params
+            )

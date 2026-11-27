@@ -578,33 +578,17 @@ r_{\pi,\mathrm{hard}}
 \right),
 \end{equation}
 
-where $p_{\mathrm{min}}$ is the minimum predictor count after fold-local pipeline preprocessing,
+where $p_{\mathrm{min}}$ is the minimum predictor count after partition-local pipeline preprocessing,
 $n_{\mathrm{train,min}}$ is the smallest materialized training-fold size, and
 $r_{\mathrm{num,min}}$ is the minimum predictor rank verified after terminal-estimator centering
-and optional scaling. With `max_predictor_rank=None`, automatic search uses the complete
+and optional scaling, including the refit partition. With `max_predictor_rank=None`, automatic search uses the complete
 hard-feasible domain; an explicit integer maximum only restricts that domain further.
 
-The EPV-inspired policy is explicit rather than a general search ceiling. With
-`predictor_rank_values="epv"`, the nominal full-sample rank is
-
-\begin{equation}
-r_{\pi,\mathrm{epv}}
-=
-\min\left(
- p,
- \left\lceil
- \frac{n}
- {\texttt{samples\_per\_predictor\_rank}}
- \right\rceil
-\right),
-\end{equation}
-
-and that fixed rank is clipped only by hard feasibility and any explicit integer maximum. The
-samples-per-rank quantity does not cap ordinary automatic or exhaustive search.
-
-The fixed estimator accepts one explicit integer $r_\pi$. Full-domain exhaustive search, adaptive
-candidate coverage, explicit rank sequences, and EPV belong to `PiPLSSearchCV`, which evaluates
-fixed-estimator clones on the admissible triangular surface.
+The default `EPVRank` policy resolves predictor rank independently in each fitting partition,
+using the sample count and verified numerical rank of that partition, with an optional user cap.
+See the [rank formula](../api/regression.md). The common minimum limits component feasibility only.
+`CVRank` instead evaluates integer-rank candidates over the admissible triangular surface, and
+`FixedRank` prescribes a single integer rank. EPV does not cap integer-rank optimization.
 
 Adaptive search reports every evaluated rank and does not guarantee the exhaustive optimum for
 an arbitrary non-unimodal CV curve. Search approximation and linear-algebra approximation are

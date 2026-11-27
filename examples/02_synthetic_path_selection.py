@@ -13,11 +13,69 @@ from pipls import PiPLSSearchCV
 from pipls.component_path import PiPLSComponentPath, PiPLSSelection
 from pipls.datasets import make_synthetic_data
 from pipls.inspection import prediction_diagnostics
+from pipls.selection import CVRank
 
-ANALYSIS_DIR = Path(__file__).resolve().parent / "results" / "synthetic_tutorial"
+# The documentation renderer can override only the output location and format.
+ANALYSIS_DIR = globals().get(
+    "ANALYSIS_DIR", Path(__file__).resolve().parent / "results" / "synthetic_tutorial"
+)
+FIGURE_SUFFIX = globals().get("FIGURE_SUFFIX", ".pdf")
+ANALYSIS_DIR.mkdir(parents=True, exist_ok=True)
+FIGURE_METADATA = (
+    {"Creator": "Pi-PLS repository", "Date": None} if FIGURE_SUFFIX == ".svg" else None
+)
 # --8<-- [start:define-synthetic-cv]
 CV = KFold(n_splits=5, shuffle=True, random_state=0)
 # --8<-- [end:define-synthetic-cv]
+
+# --8<-- [start:generate-synthetic-data]
+X, Y = make_synthetic_data(
+    n_samples=180,
+    n_features=8,
+    n_targets=3,
+    n_shared=2,
+    n_predictor_specific=2,
+    n_response_specific=1,
+    noise=(0.2, 0.25),
+    random_state=0,
+)
+X_train, X_test = X[:120], X[120:]
+Y_train, Y_test = Y[:120], Y[120:]
+# --8<-- [end:generate-synthetic-data]
+
+# --8<-- [start:fit-synthetic-search]
+search = PiPLSSearchCV(cv=CV, rank_selection=CVRank(), refit=False).fit(X_train, Y_train)
+# --8<-- [end:fit-synthetic-search]
+
+# --8<-- [start:inspect-synthetic-component-path]
+path = search.component_path_
+# --8<-- [end:inspect-synthetic-component-path]
+
+# --8<-- [start:choose-synthetic-selection]
+CHOSEN_N_COMPONENTS = 2
+selection = search.select(n_components=CHOSEN_N_COMPONENTS)
+# --8<-- [end:choose-synthetic-selection]
+
+# --8<-- [start:inspect-synthetic-selected-evidence]
+rank_profile = search.predictor_rank_profile(selection.n_components)
+# --8<-- [end:inspect-synthetic-selected-evidence]
+
+# --8<-- [start:refit-synthetic-model]
+model = search.fit_selected(
+    X_train,
+    Y_train,
+    selection=selection,
+)
+# --8<-- [end:refit-synthetic-model]
+
+# --8<-- [start:evaluate-synthetic-predictions]
+test_predictions = model.predict(X_test)
+diagnostics = prediction_diagnostics(
+    Y_test,
+    test_predictions,
+    prediction_kind="external test predictions",
+)
+# --8<-- [end:evaluate-synthetic-predictions]
 
 # --8<-- [start:define-synthetic-component-path-plotter]
 def _plot_component_path(
@@ -47,74 +105,25 @@ def _plot_component_path(
         )
         axis.legend()
     axis.set_xlabel("Number of components")
-    axis.set_ylabel("Mean response-standardized CV-MSE (±1 SD)")
+    axis.set_ylabel("Standardized CV-MSE (±1 SD)")
     axis.set_title(title)
     axis.set_xticks(path.n_components)
     upper = float(np.max(path.cv_mse_mean + path.cv_mse_std))
     axis.set_ylim(0.0, max(1.0, 1.05 * upper))
     axis.grid(axis="y", alpha=0.25)
-    figure.savefig(output_path)
+    figure.savefig(output_path, metadata=FIGURE_METADATA)
     plt.close(figure)
 
 
 # --8<-- [end:define-synthetic-component-path-plotter]
 
 
-# --8<-- [start:generate-synthetic-data]
-X, Y = make_synthetic_data(
-    n_samples=180,
-    n_features=8,
-    n_targets=3,
-    n_shared=2,
-    n_predictor_specific=2,
-    n_response_specific=1,
-    noise=(0.2, 0.25),
-    random_state=0,
-)
-X_train, X_test = X[:120], X[120:]
-Y_train, Y_test = Y[:120], Y[120:]
-# --8<-- [end:generate-synthetic-data]
-
-# --8<-- [start:fit-synthetic-search]
-search = PiPLSSearchCV(cv=CV).fit(X_train, Y_train)
-# --8<-- [end:fit-synthetic-search]
-
-# --8<-- [start:inspect-synthetic-component-path]
-path = search.component_path_
-# --8<-- [end:inspect-synthetic-component-path]
-
-# --8<-- [start:choose-synthetic-selection]
-CHOSEN_N_COMPONENTS = 2
-selection = search.select(n_components=CHOSEN_N_COMPONENTS)
-# --8<-- [end:choose-synthetic-selection]
-
-# --8<-- [start:inspect-synthetic-selected-evidence]
-rank_profile = search.predictor_rank_profile(selection.n_components)
-# --8<-- [end:inspect-synthetic-selected-evidence]
-
-# --8<-- [start:refit-synthetic-model]
-model = search.refit(
-    X_train,
-    Y_train,
-    selection=selection,
-)
-# --8<-- [end:refit-synthetic-model]
-
-# --8<-- [start:evaluate-synthetic-predictions]
-test_predictions = model.predict(X_test)
-diagnostics = prediction_diagnostics(
-    Y_test,
-    test_predictions,
-    prediction_kind="external test predictions",
-)
-# --8<-- [end:evaluate-synthetic-predictions]
-
 # --8<-- [start:plot-synthetic-component-path]
 _plot_component_path(
     path,
     selection=None,
     title=r"Synthetic $\Pi$-PLS component path before selection",
-    output_path=ANALYSIS_DIR / "component_path.pdf",
+    output_path=ANALYSIS_DIR / f"component_path{FIGURE_SUFFIX}",
 )
 # --8<-- [end:plot-synthetic-component-path]
 
@@ -123,7 +132,7 @@ _plot_component_path(
     path,
     selection=selection,
     title=r"Synthetic $\Pi$-PLS selected component path",
-    output_path=ANALYSIS_DIR / "selected_component_path.pdf",
+    output_path=ANALYSIS_DIR / f"selected_component_path{FIGURE_SUFFIX}",
 )
 # --8<-- [end:plot-synthetic-selected-component-path]
 
@@ -146,7 +155,7 @@ axis.scatter(
     zorder=3,
 )
 axis.set_xlabel("Predictor rank")
-axis.set_ylabel("Mean response-standardized CV-MSE (±1 SD)")
+axis.set_ylabel("Standardized CV-MSE (±1 SD)")
 axis.set_title(
     rf"Synthetic $\Pi$-PLS predictor-rank profile at "
     f"{selection.n_components} components"
@@ -156,7 +165,7 @@ upper = float(np.max(rank_profile.cv_mse_mean + rank_profile.cv_mse_std))
 axis.set_ylim(0.0, max(1.0, 1.05 * upper))
 axis.grid(axis="y", alpha=0.25)
 axis.legend()
-figure.savefig(ANALYSIS_DIR / "predictor_rank_profile.pdf")
+figure.savefig(ANALYSIS_DIR / f"predictor_rank_profile{FIGURE_SUFFIX}", metadata=FIGURE_METADATA)
 plt.close(figure)
 # --8<-- [end:plot-synthetic-rank-profile]
 
@@ -183,11 +192,12 @@ limits = (lower - margin, upper + margin)
 axis.plot(limits, limits, linewidth=1.0, linestyle="--", color="0.35")
 axis.set_xlim(limits)
 axis.set_ylim(limits)
+axis.set_aspect("equal", adjustable="box")
 axis.set_xlabel("Observed response (standardized)")
 axis.set_ylabel("Predicted response (standardized)")
 axis.set_title(rf"Synthetic $\Pi$-PLS — {diagnostics.prediction_kind}")
 axis.legend(title="Response")
-figure.savefig(ANALYSIS_DIR / "observed_vs_predicted.pdf")
+figure.savefig(ANALYSIS_DIR / f"observed_vs_predicted{FIGURE_SUFFIX}", metadata=FIGURE_METADATA)
 plt.close(figure)
 # --8<-- [end:plot-synthetic-predictions]
 
@@ -201,4 +211,4 @@ print(
     f"predictor_rank={selection.predictor_rank}"
 )
 print(f"External-test R^2: {model.score(X_test, Y_test):.3f}")
-print(f"Wrote PDF figures to {ANALYSIS_DIR}")
+print(f"Wrote figures to {ANALYSIS_DIR}")

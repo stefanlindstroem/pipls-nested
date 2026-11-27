@@ -34,15 +34,15 @@ responses.
 ## Search, select, and refit
 
 The complete automatic workflow is one chained expression. `fit()` evaluates the cross-validated
-path using exhaustive coverage of the complete fold-feasible predictor-rank domain by default, and
-`refit(rule="minimum_cv_mse")` selects the smallest component count within the default machine-scale
+path using fit-local EPV by default, applies the configured `MinimumCVMSE()` rule, selecting
+the smallest component count within the default machine-scale
 tolerance of the minimum mean CV-MSE and fits that fixed model on all observations:
 
 ```python
 --8<-- "examples/01_pulp_quick_start.py:fit-selected-pulp-model"
 ```
 
-The returned object is a fitted `PiPLSRegression`. It owns prediction and fitted-model
+`best_estimator_` is the fitted `PiPLSRegression`. It owns prediction and fitted-model
 inspection.
 
 ## Plot all responses on one scale
@@ -66,28 +66,31 @@ standardized fitted RMSE values.
 
 ## Retain the search when evidence matters
 
-Keep the fitted search in a variable when you want to inspect the component path and selection
-evidence explicitly, choose a component count manually, or diagnose an accepted selection with
-selection-conditioned OOF predictions:
+Keep the fitted search to assess the automatic procedure or inspect its selection evidence.
+For Pulp, explicitly choose EPV with five samples per retained direction:
 
 ```python
-search = PiPLSSearchCV().fit(X, Y)
-path = search.component_path_
-selection = search.select(rule="minimum_cv_mse")
-rank_profile = search.predictor_rank_profile(selection.n_components)
-report = search.oof_report(X, Y, selection=selection)
-model = search.refit(X, Y, selection=selection)
+from sklearn.model_selection import KFold, cross_validate
+from pipls.metrics import neg_response_standardized_mse
+from pipls.selection import EPVRank
+
+search = PiPLSSearchCV(rank_selection=EPVRank(5), cv=KFold(5))
+results = cross_validate(
+    search, X, Y, cv=KFold(5, shuffle=True, random_state=1),
+    scoring=neg_response_standardized_mse, error_score="raise",
+)
+mse = -results["test_score"]
+search.fit(X, Y)
+model = search.best_estimator_
 ```
 
-The component path supplies the component-count evidence, and the optional rank profile exposes
-the conditional predictor-rank evidence. `selection` records the retained row. `oof_report()` then
-diagnoses that fixed row; it does not choose or modify the selection. The same `selection` configures
-both OOF reporting and refitting, while `model.selection_` records that exact provenance after the
-full-data fit succeeds.
-
-Continue with [Inspect and select with synthetic data](synthetic.md) for a manual component choice
-and independent-test prediction. The [complete Pulp analysis](pulp.md) adds selection-conditioned
-OOF diagnostics and fitted-model interpretation.
+Native CV repeats selection inside each outer training partition. For non-nested diagnostics
+and scientific reports, see [OOF diagnostics](../oof_diagnostics.md). Neither assessment is
+the final-model fitted-value diagnostic.
+The first quick-start example above uses the package default EPV(10); this explicit Pulp
+configuration uses EPV(5) instead. The [complete Pulp analysis](pulp.md) demonstrates exhaustive
+search and manual component selection, followed by repeated nested CV at
+the prescribed component count.
 
 ## Reproduce this tutorial
 

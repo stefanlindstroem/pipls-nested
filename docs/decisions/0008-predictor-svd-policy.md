@@ -5,6 +5,8 @@
 Accepted and implemented. Decision 0155 preserves the predictor-only randomized-SVD boundary
 and generalizes the exact response-side factorization contract across both implemented
 response-subspace policies.
+Decision [0168](0168-reference-implementation-cleanup.md) retains this solver policy after
+benchmarking, and permits training-partition-local reuse of exact predictor decompositions.
 
 ## Context
 

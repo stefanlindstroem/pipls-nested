@@ -11,6 +11,7 @@ import numpy as np
 import pipls
 from pipls import PiPLSRegression, PiPLSSearchCV
 from pipls.datasets import load_pulp, load_sugarcane, load_tobacco
+from pipls.selection import CVRank, EPVRank, FixedComponents, FixedRank
 
 
 def main() -> None:
@@ -35,7 +36,7 @@ def main() -> None:
     X = rng.normal(size=(12, 4))
     Y = np.column_stack((X[:, 0] + X[:, 1], X[:, 2] - X[:, 3]))
 
-    model = PiPLSRegression(n_components=1, predictor_rank=2).fit(X, Y)
+    model = PiPLSRegression(n_components=1, rank_selection=FixedRank(2)).fit(X, Y)
     if model.response_subspace != "cross_covariance":
         raise AssertionError(
             "Installed fixed estimator does not use cross-covariance response "
@@ -47,7 +48,7 @@ def main() -> None:
 
     least_squares_model = PiPLSRegression(
         n_components=1,
-        predictor_rank=2,
+        rank_selection=FixedRank(2),
         response_subspace="least_squares",
     ).fit(X, Y)
     least_squares_prediction = least_squares_model.predict(X[:2])
@@ -60,20 +61,17 @@ def main() -> None:
             "Installed least-squares response-subspace estimator failed."
         )
 
-    search_defaults = PiPLSSearchCV()
-    if search_defaults.search_method != "exhaustive":
-        raise AssertionError("Installed search does not use exhaustive coverage by default.")
-    if search_defaults.predictor_rank_values is not None:
-        raise AssertionError("Installed search does not optimize predictor rank by default.")
-    if search_defaults.max_predictor_rank is not None:
-        raise AssertionError("Installed search unexpectedly imposes a default rank cap.")
-    if search_defaults.samples_per_predictor_rank != 10.0:
+    search_defaults = PiPLSSearchCV().fit(X, Y)
+    if not isinstance(search_defaults.rank_selection_, EPVRank):
+        raise AssertionError("Installed search does not use EPV by default.")
+    if search_defaults.rank_selection_.samples_per_rank != 10.0:
         raise AssertionError("Installed EPV default does not use c=10.")
 
     search = PiPLSSearchCV(
-        n_components_values=(1,),
+        component_selection=FixedComponents(1),
         cv=2,
         n_jobs=1,
+        rank_selection=CVRank(),
     ).fit(X, Y)
     if search.max_predictor_rank_ != 4 or not search.search_is_exhaustive_:
         raise AssertionError("Installed search did not resolve the full hard-feasible rank domain.")
@@ -83,33 +81,38 @@ def main() -> None:
             f"Installed exhaustive search evaluated unexpected ranks: {sorted(evaluated_ranks)}"
         )
     selection = search.select(n_components=1)
-    refitted = search.refit(X, Y, selection=selection)
+    refitted = search.fit_selected(X, Y, selection=selection)
     if not np.isfinite(refitted.predict(X[:2])).all():
         raise AssertionError("Installed search and refit workflow failed.")
 
     epv_search = PiPLSSearchCV(
-        n_components_values=(1,),
-        predictor_rank_values="epv",
+        component_selection=FixedComponents(1),
+        rank_selection=EPVRank(),
         cv=2,
         n_jobs=1,
     ).fit(X, Y)
     epv_selection = epv_search.select(n_components=1)
-    if epv_selection.predictor_rank != 2 or epv_selection.predictor_rank_policy != "epv":
-        raise AssertionError("Installed EPV policy did not resolve the expected fixed rank.")
+    if (
+        epv_selection.predictor_rank is not None
+        or epv_selection.predictor_rank_policy != "epv"
+        or epv_selection.split_predictor_ranks != (1, 1)
+        or epv_search.fit_selected(X, Y).predictor_rank_ != 2
+    ):
+        raise AssertionError("Installed EPV policy did not resolve fitting-local ranks.")
 
     least_squares_search = PiPLSSearchCV(
         estimator=PiPLSRegression(
             n_components=1,
-            predictor_rank=2,
+            rank_selection=FixedRank(2),
             response_subspace="least_squares",
         ),
-        n_components_values=(1,),
-        predictor_rank_values=(2,),
+        component_selection=FixedComponents(1),
+        rank_selection=FixedRank(2),
         cv=2,
         n_jobs=1,
     ).fit(X, Y)
     least_squares_selection = least_squares_search.select(n_components=1)
-    least_squares_refit = least_squares_search.refit(
+    least_squares_refit = least_squares_search.fit_selected(
         X,
         Y,
         selection=least_squares_selection,

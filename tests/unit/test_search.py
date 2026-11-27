@@ -21,6 +21,8 @@ from pipls.component_path import (
     SelectionRule,
 )
 from pipls.metrics import neg_response_standardized_mse
+from pipls.selection import BestScore, CVRank, EPVRank, FixedComponents, FixedRank, MinimumCVMSE
+from tests.native_validation import native_report
 
 
 class _WarningTransformer(TransformerMixin, BaseEstimator):  # type: ignore[misc]
@@ -108,14 +110,16 @@ def _search_with_component_path(path: PiPLSComponentPath) -> PiPLSSearchCV:
         "mean_test_score": path.mean_test_score,
     }
     search.component_path_ = path
+    search.component_selection_ = MinimumCVMSE()
     return search
 
 
-def test_default_exhaustive_path_covers_the_full_hard_feasible_domain() -> None:
+def test_cvrank_exhaustive_path_covers_the_full_hard_feasible_domain() -> None:
     X, Y = _data()
     search = PiPLSSearchCV(
         cv=3,
         n_jobs=1,
+        rank_selection=CVRank(),
     ).fit(X, Y)
 
     assert search.max_predictor_rank_ == 8
@@ -145,15 +149,16 @@ def test_default_exhaustive_path_covers_the_full_hard_feasible_domain() -> None:
 
 def test_full_domain_reference_optimum_can_lie_above_epv_rank() -> None:
     X, Y = _low_variance_response_data()
-    estimator = PiPLSRegression(n_components=1, predictor_rank=1, scale=False)
+    estimator = PiPLSRegression(n_components=1, rank_selection=FixedRank(1), scale=False)
 
     with warnings.catch_warnings():
         warnings.simplefilter("error", PredictorRankSupportWarning)
         search = PiPLSSearchCV(
             estimator=estimator,
-            n_components_values=[1],
+            component_selection=FixedComponents(1),
             cv=5,
             n_jobs=1,
+            rank_selection=CVRank(),
         ).fit(X, Y)
 
     profile = search.predictor_rank_profile(1)
@@ -167,66 +172,55 @@ def test_full_domain_reference_optimum_can_lie_above_epv_rank() -> None:
     assert evidence.reference_predictor_rank > int(np.ceil(X.shape[0] / 5.0))
 
 
-def test_epv_uses_full_sample_count_and_limits_component_domain() -> None:
+def test_default_epv_uses_training_sizes_and_limits_component_domain() -> None:
     X, _ = _data()
     rng = np.random.default_rng(20260818)
     Y = X @ rng.normal(size=(X.shape[1], 6))
+    search = PiPLSSearchCV(cv=3, n_jobs=1).fit(X, Y)
 
-    search = PiPLSSearchCV(
-        predictor_rank_values="epv",
-        cv=3,
-        n_jobs=1,
-    ).fit(X, Y)
-
-    assert search.max_predictor_rank_ == X.shape[1]
-    np.testing.assert_array_equal(search.component_path_.n_components, np.arange(1, 5))
-    np.testing.assert_array_equal(search.component_path_.predictor_rank, np.full(4, 4))
+    assert search.max_predictor_rank_ == 3
+    np.testing.assert_array_equal(search.component_path_.n_components, [1, 2, 3])
+    assert search.component_path_.predictor_rank.tolist() == [None] * 3
+    np.testing.assert_array_equal(search.component_path_.split_predictor_ranks, np.full((3, 3), 3))
     assert search.component_path_.predictor_rank_policy == "epv"
     assert search.component_path_.predictor_rank_evidence is None
-    np.testing.assert_array_equal(search.predictor_rank_profile(4).predictor_rank, [4])
+    assert search.fit_selected(X, Y).predictor_rank_ == 4
+    with pytest.raises(ValueError, match="not an integer rank profile"):
+        search.predictor_rank_profile(3)
 
 
-def test_epv_c_one_warns_once_and_reaches_hard_ceiling() -> None:
+def test_epv_c_one_is_rejected() -> None:
     X, Y = _data()
+    with pytest.raises(ValueError, match="greater than 1"):
+        PiPLSSearchCV(rank_selection=EPVRank(1), cv=3).fit(X, Y)
 
+
+def test_low_epv_c_warns_once_and_reaches_hard_ceiling() -> None:
+    X, Y = _data()
     with pytest.warns(PredictorRankSupportWarning, match="below 5") as caught:
-        search = PiPLSSearchCV(
-            predictor_rank_values="epv",
-            samples_per_predictor_rank=1.0,
-            cv=3,
-            n_jobs=1,
-        ).fit(X, Y)
-
+        search = PiPLSSearchCV(rank_selection=EPVRank(1.1), cv=3, n_jobs=1).fit(X, Y)
     assert len(caught) == 1
     assert search.max_predictor_rank_ == X.shape[1]
     np.testing.assert_array_equal(
-        search.component_path_.predictor_rank,
-        np.full(Y.shape[1], X.shape[1]),
+        search.component_path_.split_predictor_ranks, np.full((Y.shape[1], 3), X.shape[1])
     )
     assert search.search_is_exhaustive_
 
 
 def test_epv_is_clipped_by_verified_fold_numerical_rank() -> None:
     X, Y = _rank_two_data()
-
     with pytest.warns(PredictorRankSupportWarning):
-        search = PiPLSSearchCV(
-            predictor_rank_values="epv",
-            samples_per_predictor_rank=1.0,
-            cv=3,
-            n_jobs=1,
-        ).fit(X, Y)
-
+        search = PiPLSSearchCV(rank_selection=EPVRank(1.1), cv=3, n_jobs=1).fit(X, Y)
     assert search.max_predictor_rank_ == 2
     np.testing.assert_array_equal(search.component_path_.n_components, [1, 2])
-    np.testing.assert_array_equal(search.component_path_.predictor_rank, [2, 2])
+    np.testing.assert_array_equal(search.component_path_.split_predictor_ranks, np.full((2, 3), 2))
 
 
 def test_explicit_predictor_rank_sequence_defines_exact_exhaustive_domain() -> None:
     X, Y = _data()
     search = PiPLSSearchCV(
-        n_components_values=[1, 2, 3],
-        predictor_rank_values=[2, 4, 6],
+        component_selection=MinimumCVMSE([1, 2, 3]),
+        rank_selection=CVRank([2, 4, 6]),
         cv=3,
         n_jobs=1,
     ).fit(X, Y)
@@ -251,8 +245,8 @@ def test_adaptive_default_domain_reaches_the_hard_ceiling_without_exhausting_it(
         return 1.0
 
     search = PiPLSSearchCV(
-        n_components_values=[1],
-        search_method="adaptive",
+        component_selection=FixedComponents(1),
+        rank_selection=CVRank(search_method="adaptive"),
         scoring=constant_scorer,
         cv=4,
         n_jobs=1,
@@ -266,30 +260,22 @@ def test_adaptive_default_domain_reaches_the_hard_ceiling_without_exhausting_it(
     assert not search.search_is_exhaustive_
 
 
-def test_search_method_default_and_parameter_surface_use_current_values() -> None:
-    search = PiPLSSearchCV()
+def test_search_method_is_owned_by_cv_rank_rule() -> None:
+    search = PiPLSSearchCV(rank_selection=CVRank())
+    assert search.rank_selection.search_method == "exhaustive"
+    assert search.get_params()["rank_selection__search_method"] == "exhaustive"
+    assert clone(search).rank_selection.search_method == "exhaustive"
+    search.set_params(rank_selection__search_method="adaptive")
+    assert search.rank_selection.search_method == "adaptive"
+    assert pickle.loads(pickle.dumps(search)).rank_selection.search_method == "adaptive"
 
-    assert search.search_method == "exhaustive"
-    assert search.get_params(deep=False)["search_method"] == "exhaustive"
-    assert clone(search).search_method == "exhaustive"
-    search.set_params(search_method="adaptive")
-    assert search.search_method == "adaptive"
-    assert pickle.loads(pickle.dumps(search)).search_method == "adaptive"
 
-
-@pytest.mark.parametrize("predictor_rank_values", ([2], "epv"))
-def test_one_candidate_rank_policies_accept_default_exhaustive_search(
-    predictor_rank_values: object,
-) -> None:
+@pytest.mark.parametrize("rank_rule", [FixedRank(2), EPVRank(), CVRank([2])])
+def test_one_candidate_rank_policies_are_exhaustive(rank_rule) -> None:
     X, Y = _data()
     search = PiPLSSearchCV(
-        n_components_values=[1, 2],
-        predictor_rank_values=predictor_rank_values,  # type: ignore[arg-type]
-        cv=3,
-        n_jobs=1,
+        component_selection=MinimumCVMSE([1, 2]), rank_selection=rank_rule, cv=3, n_jobs=1
     ).fit(X, Y)
-
-    assert search.search_method == "exhaustive"
     assert search.search_is_exhaustive_
 
 
@@ -301,11 +287,11 @@ def test_path_caps_candidates_at_minimum_fold_numerical_rank(
     search = PiPLSSearchCV(
         estimator=PiPLSRegression(
             n_components=1,
-            predictor_rank=1,
+            rank_selection=FixedRank(1),
             svd_solver=svd_solver,
             random_state=0,
         ),
-        search_method="exhaustive",
+        rank_selection=CVRank(),
         cv=3,
         n_jobs=1,
     ).fit(X, Y)
@@ -347,12 +333,11 @@ def test_path_uses_the_minimum_numerical_rank_across_training_folds() -> None:
     search = PiPLSSearchCV(
         estimator=PiPLSRegression(
             n_components=1,
-            predictor_rank=1,
+            rank_selection=FixedRank(1),
             scale=False,
             svd_solver="full",
         ),
-        max_predictor_rank=3,
-        search_method="exhaustive",
+        rank_selection=CVRank(max_predictor_rank=3),
         cv=splits,
         n_jobs=1,
     ).fit(X, Y)
@@ -370,7 +355,7 @@ def test_pipeline_rank_preflight_uses_fold_local_transformed_predictors() -> Non
                 "regression",
                 PiPLSRegression(
                     n_components=1,
-                    predictor_rank=1,
+                    rank_selection=FixedRank(1),
                     scale=False,
                     svd_solver="full",
                 ),
@@ -380,8 +365,7 @@ def test_pipeline_rank_preflight_uses_fold_local_transformed_predictors() -> Non
 
     search = PiPLSSearchCV(
         estimator=pipeline,
-        search_method="exhaustive",
-        max_predictor_rank=4,
+        rank_selection=CVRank(max_predictor_rank=4),
         cv=3,
         n_jobs=1,
     ).fit(X, Y)
@@ -404,11 +388,10 @@ def test_explicit_rank_above_fold_numerical_limit_is_rejected_before_scoring() -
         score_calls += 1
         return 0.0
 
-    message = r"predictor_rank_values values must lie in \[1, 2\]"
+    message = r"rank_selection values must lie in \[1, 2\]"
     with pytest.raises(ValueError, match=message):
         PiPLSSearchCV(
-            predictor_rank_values=[3],
-            max_predictor_rank=5,
+            rank_selection=FixedRank(3),
             cv=3,
             scoring=counting_scorer,
             n_jobs=1,
@@ -420,9 +403,8 @@ def test_explicit_rank_above_fold_numerical_limit_is_rejected_before_scoring() -
 def test_no_positive_fold_numerical_rank_fails_transactionally() -> None:
     X, Y = _data(24)
     search = PiPLSSearchCV(
-        n_components_values=[1],
-        predictor_rank_values=[1],
-        max_predictor_rank=1,
+        component_selection=FixedComponents(1),
+        rank_selection=FixedRank(1),
         cv=3,
         n_jobs=1,
     ).fit(X, Y)
@@ -441,17 +423,12 @@ def test_no_positive_fold_numerical_rank_fails_transactionally() -> None:
 def test_all_component_sentinel_matches_explicit_complete_range() -> None:
     X, Y = _data()
     all_search = PiPLSSearchCV(
-        n_components_values="all",
-        predictor_rank_values=[1, 2, 3],
-        max_predictor_rank=3,
-        search_method="exhaustive",
+        rank_selection=CVRank([1, 2, 3], max_predictor_rank=3),
         cv=3,
     ).fit(X, Y)
     explicit_search = PiPLSSearchCV(
-        n_components_values=[1, 2, 3],
-        predictor_rank_values=[1, 2, 3],
-        max_predictor_rank=3,
-        search_method="exhaustive",
+        component_selection=MinimumCVMSE([1, 2, 3]),
+        rank_selection=CVRank([1, 2, 3], max_predictor_rank=3),
         cv=3,
     ).fit(X, Y)
 
@@ -468,8 +445,8 @@ def test_all_component_sentinel_matches_explicit_complete_range() -> None:
 def test_default_scorer_name_resolves_to_the_public_callable() -> None:
     X, Y = _data()
     search = PiPLSSearchCV(
-        n_components_values=[1],
-        predictor_rank_values=[1],
+        component_selection=FixedComponents(1),
+        rank_selection=FixedRank(1),
         cv=3,
     ).fit(X, Y)
 
@@ -483,9 +460,8 @@ def test_default_scorer_name_resolves_to_the_public_callable() -> None:
 def test_post_fit_select_returns_immutable_stored_results_without_mutation() -> None:
     X, Y = _selection_data()
     search = PiPLSSearchCV(
-        n_components_values=[1, 2, 3],
-        predictor_rank_values=[1, 2, 3, 4],
-        search_method="exhaustive",
+        component_selection=MinimumCVMSE([1, 2, 3]),
+        rank_selection=CVRank([1, 2, 3, 4]),
         cv=4,
         n_jobs=1,
     ).fit(X, Y)
@@ -496,7 +472,7 @@ def test_post_fit_select_returns_immutable_stored_results_without_mutation() -> 
     assert selected.rule is None
     assert selected.reference_minimum is None
 
-    best = search.select(rule="best_score")
+    best = search.select(component_selection=BestScore())
     best_row = search.select(n_components=best.n_components)
     assert best.rule == "best_score"
     assert best.reference_minimum is None
@@ -506,7 +482,7 @@ def test_post_fit_select_returns_immutable_stored_results_without_mutation() -> 
 
     path = search.component_path_
     minimum_index = int(np.argmin(path.cv_mse_mean))
-    minimum = search.select(rule="minimum_cv_mse")
+    minimum = search.select(component_selection=MinimumCVMSE())
     assert minimum.n_components == int(path.n_components[minimum_index])
     assert minimum.predictor_rank == int(path.predictor_rank[minimum_index])
     assert minimum.cv_mse_mean == path.cv_mse_mean[minimum_index]
@@ -533,19 +509,18 @@ def test_post_fit_select_validates_selection_input_and_fitted_state() -> None:
     unfitted = PiPLSSearchCV()
 
     with pytest.raises(NotFittedError):
-        unfitted.select(rule="best_score")
+        unfitted.select(component_selection=BestScore())
 
     search = PiPLSSearchCV(
-        n_components_values=[1, 2],
-        predictor_rank_values=[1, 2],
+        component_selection=MinimumCVMSE([1, 2]),
+        rank_selection=CVRank([1, 2]),
         cv=3,
     ).fit(X, Y)
+    assert search.select() == search.select(component_selection=MinimumCVMSE())
     with pytest.raises(ValueError):
-        search.select()
+        search.select(component_selection=BestScore(), n_components=1)
     with pytest.raises(ValueError):
-        search.select(rule="best_score", n_components=1)
-    with pytest.raises(ValueError):
-        search.select(rule="invalid")  # type: ignore[arg-type]
+        search.select(component_selection="invalid")  # type: ignore[arg-type]
     with pytest.raises(ValueError):
         search.select(n_components=3)
     with pytest.raises(ValueError):
@@ -592,7 +567,7 @@ def test_select_minimum_cv_mse_returns_first_exact_stored_tie() -> None:
     )
     search = _search_with_component_path(path)
 
-    selected = search.select(rule="minimum_cv_mse")
+    selected = search.select(component_selection=MinimumCVMSE())
 
     reference = path._selection_at_index(1)
     assert selected == PiPLSSelection(
@@ -624,7 +599,7 @@ def test_select_minimum_cv_mse_default_resolves_machine_tolerance() -> None:
     )
     search = _search_with_component_path(path)
 
-    selected = search.select(rule="minimum_cv_mse")
+    selected = search.select(component_selection=MinimumCVMSE())
 
     assert selected.n_components == 1
     assert selected.reference_minimum == path._selection_at_index(2)
@@ -646,9 +621,7 @@ def test_select_minimum_cv_mse_zero_tolerances_select_exact_minimum() -> None:
     search = _search_with_component_path(path)
 
     selected = search.select(
-        rule="minimum_cv_mse",
-        relative_tolerance=0.0,
-        absolute_tolerance=0.0,
+        component_selection=MinimumCVMSE(relative_tolerance=0.0, absolute_tolerance=0.0),
     )
 
     assert selected.n_components == 2
@@ -669,9 +642,7 @@ def test_select_minimum_cv_mse_requires_both_tolerances() -> None:
     search = _search_with_component_path(path)
 
     selected = search.select(
-        rule="minimum_cv_mse",
-        relative_tolerance=0.10,
-        absolute_tolerance=0.02,
+        component_selection=MinimumCVMSE(relative_tolerance=0.1, absolute_tolerance=0.02),
     )
 
     assert selected.n_components == 2
@@ -695,8 +666,7 @@ def test_select_minimum_cv_mse_includes_exact_threshold_only() -> None:
     search = _search_with_component_path(path)
 
     selected = search.select(
-        rule="minimum_cv_mse",
-        relative_tolerance=0.10,
+        component_selection=MinimumCVMSE(relative_tolerance=0.1),
     )
 
     assert selected.n_components == 2
@@ -716,9 +686,7 @@ def test_select_minimum_cv_mse_zero_minimum_disables_relative_allowance() -> Non
     search = _search_with_component_path(path)
 
     selected = search.select(
-        rule="minimum_cv_mse",
-        relative_tolerance=1.0,
-        absolute_tolerance=1.0,
+        component_selection=MinimumCVMSE(relative_tolerance=1.0, absolute_tolerance=1.0),
     )
 
     assert selected.n_components == 2
@@ -756,44 +724,13 @@ def test_select_minimum_cv_mse_rejects_invalid_tolerances(
     kwargs = {name: value}
 
     with pytest.raises(ValueError, match=message):
-        search.select(rule="minimum_cv_mse", **kwargs)  # type: ignore[arg-type]
+        search.select(component_selection=MinimumCVMSE(**kwargs))  # type: ignore[arg-type]
 
 
-@pytest.mark.parametrize("rule", ["best_score"])
-def test_nonminimum_rules_reject_tolerance_arguments(rule: str) -> None:
-    path = PiPLSComponentPath(
-        n_components=[1, 2],
-        predictor_rank=[2, 3],
-        predictor_rank_policy="optimized",
-        mean_test_score=[-0.5, -0.4],
-        cv_mse_mean=[0.5, 0.4],
-        cv_mse_std=[0.1, 0.1],
-        n_splits=5,
-    )
-    search = _search_with_component_path(path)
-
-    with pytest.raises(ValueError, match="supported only"):
-        search.select(rule=rule, relative_tolerance=0.1)  # type: ignore[arg-type]
-    with pytest.raises(ValueError, match="supported only"):
-        search.select(rule=rule, absolute_tolerance=0.1)  # type: ignore[arg-type]
-
-
-def test_manual_selection_rejects_tolerance_arguments() -> None:
-    path = PiPLSComponentPath(
-        n_components=[1],
-        predictor_rank=[1],
-        predictor_rank_policy="fixed",
-        mean_test_score=[-0.4],
-        cv_mse_mean=[0.4],
-        cv_mse_std=[0.1],
-        n_splits=5,
-    )
-    search = _search_with_component_path(path)
-
-    with pytest.raises(ValueError, match="supported only"):
+def test_manual_selection_rejects_removed_tolerance_arguments() -> None:
+    search = PiPLSSearchCV()
+    with pytest.raises(TypeError):
         search.select(n_components=1, relative_tolerance=0.1)
-    with pytest.raises(ValueError, match="supported only"):
-        search.select(n_components=1, absolute_tolerance=0.1)
 
 
 def test_minimum_cv_mse_selection_supports_one_validation_split() -> None:
@@ -809,7 +746,7 @@ def test_minimum_cv_mse_selection_supports_one_validation_split() -> None:
         )
     )
 
-    selected = search.select(rule="minimum_cv_mse")
+    selected = search.select(component_selection=MinimumCVMSE())
 
     assert selected.n_components == 1
     assert selected.cv_mse_std == 0.0
@@ -823,14 +760,13 @@ def test_least_squares_template_propagates_through_search_and_refit() -> None:
     ]
     template = PiPLSRegression(
         n_components=2,
-        predictor_rank=3,
+        rank_selection=FixedRank(3),
         response_subspace="least_squares",
     )
     search = PiPLSSearchCV(
         estimator=template,
-        n_components_values=[1],
-        predictor_rank_values=[2],
-        max_predictor_rank=2,
+        component_selection=FixedComponents(1),
+        rank_selection=FixedRank(2),
         cv=splits,
         n_jobs=1,
     ).fit(X, Y)
@@ -838,7 +774,7 @@ def test_least_squares_template_propagates_through_search_and_refit() -> None:
     for split_index, (train, validation) in enumerate(splits):
         manual = clone(template).set_params(
             n_components=1,
-            predictor_rank=2,
+            rank_selection=FixedRank(2),
         ).fit(X[train], Y[train])
         prediction = manual.predict(X[validation])
         response_scale = np.std(Y[train], axis=0, ddof=1)
@@ -850,15 +786,15 @@ def test_least_squares_template_propagates_through_search_and_refit() -> None:
         ][0] == pytest.approx(expected_mse)
 
     selection = search.select(n_components=1)
-    model = search.refit(X, Y, selection=selection)
+    model = search.fit_selected(X, Y, selection=selection)
     independent = clone(template).set_params(
         n_components=selection.n_components,
-        predictor_rank=selection.predictor_rank,
+        rank_selection=FixedRank(selection.predictor_rank),
     ).fit(X, Y)
 
     assert template.response_subspace == "least_squares"
     assert template.n_components == 2
-    assert template.predictor_rank == 3
+    assert template.rank_selection.rank == 3
     assert not hasattr(template, "coef_")
     assert isinstance(model, PiPLSRegression)
     assert model.response_subspace == "least_squares"
@@ -876,19 +812,21 @@ def test_least_squares_template_propagates_through_oof_reporting() -> None:
     ]
     template = PiPLSRegression(
         n_components=1,
-        predictor_rank=2,
+        rank_selection=FixedRank(2),
         response_subspace="least_squares",
     )
     search = PiPLSSearchCV(
         estimator=template,
-        n_components_values=[1],
-        predictor_rank_values=[2],
-        max_predictor_rank=2,
+        component_selection=FixedComponents(1),
+        rank_selection=FixedRank(2),
         cv=splits,
         n_jobs=1,
     ).fit(X, Y)
     selection = search.select(n_components=1)
-    report = search.oof_report(X, Y, selection=selection)
+    report = native_report(
+        search.fit_selected(X, Y, selection=selection),
+        X, Y, cv=search.cv_splits_, n_jobs=search.n_jobs,
+    )
 
     expected_sum = np.zeros_like(Y, dtype=np.float64)
     expected_counts = np.zeros(X.shape[0], dtype=np.intp)
@@ -919,7 +857,7 @@ def test_least_squares_pipeline_template_propagates_through_search_and_refit() -
                 "regression",
                 PiPLSRegression(
                     n_components=2,
-                    predictor_rank=3,
+                    rank_selection=FixedRank(3),
                     response_subspace="least_squares",
                     scale=False,
                 ),
@@ -928,16 +866,15 @@ def test_least_squares_pipeline_template_propagates_through_search_and_refit() -
     )
     search = PiPLSSearchCV(
         estimator=pipeline,
-        n_components_values=[1],
-        predictor_rank_values=[2],
-        max_predictor_rank=2,
+        component_selection=FixedComponents(1),
+        rank_selection=FixedRank(2),
         cv=splits,
         n_jobs=1,
     ).fit(X, Y)
 
     manual = clone(pipeline).set_params(
         regression__n_components=1,
-        regression__predictor_rank=2,
+        regression__rank_selection=FixedRank(2),
     ).fit(X[:12], Y[:12])
     prediction = manual.predict(X[12:18])
     response_scale = np.std(Y[:12], axis=0, ddof=1)
@@ -949,10 +886,10 @@ def test_least_squares_pipeline_template_propagates_through_search_and_refit() -
     ][0] == pytest.approx(expected_mse)
 
     selection = search.select(n_components=1)
-    model = search.refit(X, Y, selection=selection)
+    model = search.fit_selected(X, Y, selection=selection)
     independent = clone(pipeline).set_params(
         regression__n_components=selection.n_components,
-        regression__predictor_rank=selection.predictor_rank,
+        regression__rank_selection=FixedRank(selection.predictor_rank),
     ).fit(X, Y)
 
     assert isinstance(model, Pipeline)
@@ -966,39 +903,38 @@ def test_least_squares_pipeline_template_propagates_through_search_and_refit() -
 def test_post_fit_refit_returns_fitted_direct_model_for_best_score() -> None:
     X, Y = _data()
     search = PiPLSSearchCV(
-        n_components_values=[1, 2],
-        predictor_rank_values=[1, 2, 3],
+        component_selection=MinimumCVMSE([1, 2]),
+        rank_selection=CVRank([1, 2, 3]),
         cv=3,
         n_jobs=1,
     ).fit(X, Y)
 
-    model = search.refit(X, Y, rule="best_score")
+    model = search.fit_selected(X, Y, selection=search.select(component_selection=BestScore()))
 
     assert isinstance(model, PiPLSRegression)
     assert model.response_subspace == "cross_covariance"
     assert model.n_components == model.selection_.n_components
-    assert model.predictor_rank == model.selection_.predictor_rank
+    assert model.predictor_rank_ == model.selection_.predictor_rank
     assert hasattr(model, "coef_")
     assert model.predict(X).shape == Y.shape
-    assert model.selection_ == search.select(rule="best_score")
+    assert model.selection_ == search.select(component_selection=BestScore())
 
 
 def test_post_fit_refit_supports_manual_component_selection() -> None:
     X, Y = _data()
     search = PiPLSSearchCV(
-        n_components_values=[1, 2, 3],
-        predictor_rank_values=[1, 2, 3, 4],
-        search_method="exhaustive",
+        component_selection=MinimumCVMSE([1, 2, 3]),
+        rank_selection=CVRank([1, 2, 3, 4]),
         cv=4,
         n_jobs=1,
     ).fit(X, Y)
     expected = search.select(n_components=2)
 
-    model = search.refit(X, Y, n_components=2)
+    model = search.fit_selected(X, Y, selection=search.select(n_components=2))
 
     assert isinstance(model, PiPLSRegression)
     assert model.n_components == expected.n_components
-    assert model.predictor_rank == expected.predictor_rank
+    assert model.predictor_rank_ == expected.predictor_rank
     assert model.selection_ == expected
     assert model.selection_.rule is None
 
@@ -1006,22 +942,23 @@ def test_post_fit_refit_supports_manual_component_selection() -> None:
 def test_post_fit_refit_supports_component_path_rules() -> None:
     X, Y = _selection_data()
     search = PiPLSSearchCV(
-        n_components_values=[1, 2, 3],
-        predictor_rank_values=[1, 2, 3, 4],
-        search_method="exhaustive",
+        component_selection=MinimumCVMSE([1, 2, 3]),
+        rank_selection=CVRank([1, 2, 3, 4]),
         cv=4,
         n_jobs=1,
     ).fit(X, Y)
 
     expected_by_rule = {
-        rule: search.select(rule=rule)
+        rule: search.select(
+            component_selection=BestScore() if rule == "best_score" else MinimumCVMSE()
+        )
         for rule in ("best_score", "minimum_cv_mse")
     }
     for rule, expected in expected_by_rule.items():
-        model = search.refit(X, Y, rule=rule)  # type: ignore[arg-type]
+        model = search.fit_selected(X, Y, selection=expected)
         assert isinstance(model, PiPLSRegression)
         assert model.n_components == expected.n_components
-        assert model.predictor_rank == expected.predictor_rank
+        assert model.predictor_rank_ == expected.predictor_rank
         assert model.selection_ == expected
         assert model.selection_.rule == rule
 
@@ -1048,38 +985,38 @@ def test_post_fit_refit_accepts_one_existing_selection(
 ) -> None:
     X, Y = _selection_data()
     search = PiPLSSearchCV(
-        n_components_values=[1, 2, 3],
-        predictor_rank_values=[1, 2, 3, 4],
-        search_method="exhaustive",
+        component_selection=MinimumCVMSE([1, 2, 3]),
+        rank_selection=CVRank([1, 2, 3, 4]),
         cv=4,
         n_jobs=1,
     ).fit(X, Y)
     selection = search.select(
-        rule=rule,
         n_components=n_components,
-        relative_tolerance=relative_tolerance,
-        absolute_tolerance=absolute_tolerance,
+        component_selection=(
+            None if rule is None else BestScore() if rule == "best_score" else
+            MinimumCVMSE(relative_tolerance=relative_tolerance,
+                         absolute_tolerance=absolute_tolerance)
+        ),
     )
 
-    model = search.refit(X, Y, selection=selection)
+    model = search.fit_selected(X, Y, selection=selection)
 
     assert isinstance(model, PiPLSRegression)
     assert model.n_components == selection.n_components
-    assert model.predictor_rank == selection.predictor_rank
+    assert model.predictor_rank_ == selection.predictor_rank
     assert model.selection_ is selection
 
 
 def test_best_score_and_minimum_cv_mse_rules_can_select_different_models() -> None:
     X, Y = _data()
     search_kwargs = {
-        "n_components_values": [1, 2, 3],
-        "predictor_rank_values": [3],
-        "max_predictor_rank": 3,
+        "component_selection": MinimumCVMSE([1, 2, 3]),
+        "rank_selection": FixedRank(3),
         "cv": 3,
         "n_jobs": 1,
     }
     baseline = PiPLSSearchCV(**search_kwargs).fit(X, Y)
-    minimum_components = baseline.select(rule="minimum_cv_mse").n_components
+    minimum_components = baseline.select(component_selection=MinimumCVMSE()).n_components
     favored_components = 3 if minimum_components != 3 else 1
 
     def component_scorer(
@@ -1096,10 +1033,14 @@ def test_best_score_and_minimum_cv_mse_rules_can_select_different_models() -> No
         **search_kwargs,
         scoring=component_scorer,
     ).fit(X, Y)
-    best_selected = search.select(rule="best_score")
-    minimum_selected = search.select(rule="minimum_cv_mse")
-    best_model = search.refit(X, Y, selection=best_selected)
-    minimum_model = search.refit(X, Y, rule="minimum_cv_mse")
+    best_selected = search.select(component_selection=BestScore())
+    minimum_selected = search.select(component_selection=MinimumCVMSE())
+    best_model = search.fit_selected(X, Y, selection=best_selected)
+    minimum_model = search.fit_selected(
+        X,
+        Y,
+        selection=search.select(component_selection=MinimumCVMSE()),
+    )
 
     assert best_model.selection_ is best_selected
     assert best_selected.n_components == favored_components
@@ -1112,26 +1053,26 @@ def test_best_score_and_minimum_cv_mse_rules_can_select_different_models() -> No
 def test_refit_and_oof_report_share_selection_without_mutating_search() -> None:
     X, Y = _selection_data()
     search = PiPLSSearchCV(
-        n_components_values=[1, 2, 3],
-        predictor_rank_values=[1, 2, 3, 4],
-        search_method="exhaustive",
+        component_selection=MinimumCVMSE([1, 2, 3]),
+        rank_selection=CVRank([1, 2, 3, 4]),
         cv=4,
         n_jobs=1,
     ).fit(X, Y)
     before = pickle.dumps(search)
     selection = search.select(
-        rule="minimum_cv_mse",
-        relative_tolerance=0.10,
-        absolute_tolerance=0.05,
+        component_selection=MinimumCVMSE(relative_tolerance=0.1, absolute_tolerance=0.05),
     )
 
-    model = search.refit(X, Y, selection=selection)
-    report = search.oof_report(X, Y, selection=selection)
+    model = search.fit_selected(X, Y, selection=selection)
+    report = native_report(
+        model,
+        X, Y, cv=search.cv_splits_, n_jobs=search.n_jobs,
+    )
 
     assert model.selection_ is selection
-    assert report.selection is selection
+    assert all(f.selection is None for f in report.fold_results)
     assert model.n_components == selection.n_components
-    assert model.predictor_rank == selection.predictor_rank
+    assert model.predictor_rank_ == selection.predictor_rank
     assert selection.reference_minimum is not None
     assert selection.relative_tolerance == pytest.approx(0.10)
     assert selection.absolute_tolerance == pytest.approx(0.05)
@@ -1142,25 +1083,22 @@ def test_refit_and_oof_report_share_selection_without_mutating_search() -> None:
 def test_selection_driven_refit_matches_rule_driven_model() -> None:
     X, Y = _selection_data()
     search = PiPLSSearchCV(
-        n_components_values=[1, 2, 3],
-        predictor_rank_values=[1, 2, 3, 4],
-        search_method="exhaustive",
+        component_selection=MinimumCVMSE([1, 2, 3]),
+        rank_selection=CVRank([1, 2, 3, 4]),
         cv=4,
         n_jobs=1,
     ).fit(X, Y)
     selection = search.select(
-        rule="minimum_cv_mse",
-        relative_tolerance=0.10,
-        absolute_tolerance=0.05,
+        component_selection=MinimumCVMSE(relative_tolerance=0.1, absolute_tolerance=0.05),
     )
 
-    selected_model = search.refit(X, Y, selection=selection)
-    resolved_model = search.refit(
+    selected_model = search.fit_selected(X, Y, selection=selection)
+    resolved_model = search.fit_selected(
         X,
         Y,
-        rule="minimum_cv_mse",
-        relative_tolerance=0.10,
-        absolute_tolerance=0.05,
+        selection=search.select(
+            component_selection=MinimumCVMSE(relative_tolerance=0.1, absolute_tolerance=0.05)
+        ),
     )
 
     assert selected_model.selection_ is selection
@@ -1172,18 +1110,16 @@ def test_selection_driven_refit_matches_rule_driven_model() -> None:
     )
 
 
-def test_oof_report_rejects_changed_tolerance_provenance() -> None:
+def test_fit_selected_rejects_changed_tolerance_provenance() -> None:
     X, Y = _selection_data()
     search = PiPLSSearchCV(
-        n_components_values=[1, 2, 3],
-        predictor_rank_values=[1, 2, 3, 4],
-        search_method="exhaustive",
+        component_selection=MinimumCVMSE([1, 2, 3]),
+        rank_selection=CVRank([1, 2, 3, 4]),
         cv=4,
         n_jobs=1,
     ).fit(X, Y)
     selected = search.select(
-        rule="minimum_cv_mse",
-        relative_tolerance=0.10,
+        component_selection=MinimumCVMSE(relative_tolerance=0.1),
     )
     false_reference = PiPLSSelection(
         n_components=selected.n_components,
@@ -1209,55 +1145,17 @@ def test_oof_report_rejects_changed_tolerance_provenance() -> None:
     )
 
     with pytest.raises(ValueError, match="not compatible"):
-        search.oof_report(X, Y, selection=incompatible)
-    with pytest.raises(ValueError, match="not compatible"):
-        search.refit(X, Y, selection=incompatible)
+        search.fit_selected(X, Y, selection=incompatible)
 
 
-def test_post_fit_refit_requires_exactly_one_selection_input() -> None:
+def test_post_fit_refit_accepts_only_selection() -> None:
     X, Y = _data()
-    search = PiPLSSearchCV(
-        n_components_values=[1, 2],
-        predictor_rank_values=[1, 2],
-        cv=3,
-    ).fit(X, Y)
-    selection = search.select(n_components=1)
-    with pytest.raises(ValueError):
-        search.refit(X, Y)
-    with pytest.raises(ValueError):
-        search.refit(X, Y, rule="best_score", n_components=1)
-    with pytest.raises(ValueError):
-        search.refit(X, Y, selection=selection, rule="best_score")
-    with pytest.raises(ValueError):
-        search.refit(X, Y, selection=selection, n_components=1)
-    with pytest.raises(ValueError):
-        search.refit(
-            X,
-            Y,
-            selection=selection,
-            rule="best_score",
-            n_components=1,
-        )
+    search = PiPLSSearchCV(cv=3).fit(X, Y)
+    assert search.fit_selected(X, Y).selection_ == search.selection_
     with pytest.raises(TypeError):
-        search.refit(X, Y, selection=object())  # type: ignore[arg-type]
-    with pytest.raises(ValueError):
-        search.refit(
-            X,
-            Y,
-            selection=selection,
-            relative_tolerance=0.0,
-        )
-    with pytest.raises(ValueError):
-        search.refit(
-            X,
-            Y,
-            selection=selection,
-            absolute_tolerance=0.0,
-        )
-    with pytest.raises(ValueError):
-        search.refit(X, Y, rule="invalid")  # type: ignore[arg-type]
-    with pytest.raises(ValueError):
-        search.refit(X, Y, n_components=3)
+        search.fit_selected(X, Y, n_components=1)
+    with pytest.raises(TypeError):
+        search.fit_selected(X, Y, selection=object())
 
 
 def test_post_fit_refit_requires_a_fitted_search() -> None:
@@ -1274,33 +1172,31 @@ def test_post_fit_refit_requires_a_fitted_search() -> None:
     )
 
     with pytest.raises(NotFittedError):
-        search.refit(X, Y, rule="best_score")
+        search.fit_selected(X, Y)
     with pytest.raises(NotFittedError):
-        search.refit(X, Y, selection=selection)
+        search.fit_selected(X, Y, selection=selection)
 
 
 def test_refitted_model_selection_is_pickle_stable_and_not_cloned() -> None:
     X, Y = _selection_data()
     search = PiPLSSearchCV(
-        n_components_values=[1, 2, 3],
-        predictor_rank_values=[1, 2, 3, 4],
-        search_method="exhaustive",
+        component_selection=MinimumCVMSE([1, 2, 3]),
+        rank_selection=CVRank([1, 2, 3, 4]),
         cv=4,
         n_jobs=1,
     ).fit(X, Y)
 
     selection = search.select(
-        rule="minimum_cv_mse",
-        relative_tolerance=0.10,
+        component_selection=MinimumCVMSE(relative_tolerance=0.1),
     )
-    model = search.refit(X, Y, selection=selection)
+    model = search.fit_selected(X, Y, selection=selection)
     restored = pickle.loads(pickle.dumps(model))
     cloned = clone(model)
 
     assert model.selection_ is selection
     assert restored.selection_ == selection
     assert restored.selection_.reference_minimum == search.select(
-        rule="minimum_cv_mse"
+        component_selection=MinimumCVMSE(),
     ).reference_minimum
     assert not hasattr(cloned, "selection_")
 
@@ -1310,8 +1206,8 @@ def test_refit_attaches_selection_only_after_successful_fit(
 ) -> None:
     X, Y = _data()
     search = PiPLSSearchCV(
-        n_components_values=[1],
-        predictor_rank_values=[1],
+        component_selection=FixedComponents(1),
+        rank_selection=FixedRank(1),
         cv=3,
     ).fit(X, Y)
 
@@ -1324,21 +1220,21 @@ def test_refit_attaches_selection_only_after_successful_fit(
     selection = search.select(n_components=1)
 
     with pytest.raises(RuntimeError, match="intentional refit failure"):
-        search.refit(X, Y, selection=selection)
+        search.fit_selected(X, Y, selection=selection)
 
 
 def test_failed_post_fit_refit_leaves_search_state_unchanged() -> None:
     X, Y = _data()
     search = PiPLSSearchCV(
-        n_components_values=[1],
-        predictor_rank_values=[1],
+        component_selection=FixedComponents(1),
+        rank_selection=FixedRank(1),
         cv=3,
     ).fit(X, Y)
     selection = search.select(n_components=1)
     before = pickle.dumps(search)
 
     with pytest.raises(ValueError):
-        search.refit(X[:-1], Y, selection=selection)
+        search.fit_selected(X[:-1], Y, selection=selection)
 
     assert pickle.dumps(search) == before
 
@@ -1356,7 +1252,7 @@ def test_pipeline_is_cloned_inside_each_fold_and_prefix_is_inferred() -> None:
                 "regression",
                 PiPLSRegression(
                     n_components=1,
-                    predictor_rank=1,
+                    rank_selection=FixedRank(1),
                     scale=False,
                     svd_solver="full",
                     random_state=None,
@@ -1366,8 +1262,8 @@ def test_pipeline_is_cloned_inside_each_fold_and_prefix_is_inferred() -> None:
     )
     search = PiPLSSearchCV(
         estimator=pipeline,
-        n_components_values=[1],
-        predictor_rank_values=[1],
+        component_selection=FixedComponents(1),
+        rank_selection=FixedRank(1),
         cv=splits,
         n_jobs=1,
     ).fit(X, Y)
@@ -1378,7 +1274,7 @@ def test_pipeline_is_cloned_inside_each_fold_and_prefix_is_inferred() -> None:
     expected = np.mean(((Y[12:18] - prediction) / response_scale[None, :]) ** 2)
 
     assert search.cv_results_["split0_response_standardized_mse"][0] == pytest.approx(expected)
-    model = search.refit(X, Y, rule="best_score")
+    model = search.fit_selected(X, Y, selection=search.select(component_selection=BestScore()))
     assert isinstance(model, Pipeline)
     assert model is not pipeline
 
@@ -1393,16 +1289,14 @@ def test_adaptive_path_skips_candidates_with_constant_scorer() -> None:
         return 1.0
 
     search = PiPLSSearchCV(
-        n_components_values=[1],
-        predictor_rank_values=list(range(1, 13)),
-        max_predictor_rank=12,
-        search_method="adaptive",
+        component_selection=FixedComponents(1),
+        rank_selection=CVRank(list(range(1, 13)), max_predictor_rank=12, search_method="adaptive"),
         cv=4,
         scoring=constant_scorer,
         n_jobs=1,
     ).fit(X, Y)
 
-    best = search.select(rule="best_score")
+    best = search.select(component_selection=BestScore())
     assert best.n_components == 1
     assert best.predictor_rank == 1
     assert search.cv_results_["predictor_rank"].size < 12
@@ -1431,14 +1325,12 @@ def test_rank_test_score_one_matches_the_best_score_tolerance_group() -> None:
         y_validation: object,
     ) -> float:
         del X_validation, y_validation
-        predictor_rank = int(estimator.predictor_rank)
+        predictor_rank = int(estimator.predictor_rank_)
         return score_by_rank[predictor_rank]
 
     search = PiPLSSearchCV(
-        n_components_values=[1],
-        predictor_rank_values=[1, 2, 3],
-        max_predictor_rank=3,
-        search_method="exhaustive",
+        component_selection=FixedComponents(1),
+        rank_selection=CVRank([1, 2, 3], max_predictor_rank=3),
         scoring=chained_scores,
         cv=3,
         n_jobs=1,
@@ -1452,7 +1344,7 @@ def test_rank_test_score_one_matches_the_best_score_tolerance_group() -> None:
         search.cv_results_["rank_test_score"],
         np.array([1, 1, 3]),
     )
-    best = search.select(rule="best_score")
+    best = search.select(component_selection=BestScore())
     assert best.predictor_rank == 1
     assert best.mean_test_score == pytest.approx(1.0)
 
@@ -1465,13 +1357,13 @@ def test_global_tie_breaking_prefers_lower_components_then_rank() -> None:
         return 1.0
 
     search = PiPLSSearchCV(
-        n_components_values=[1, 2],
-        predictor_rank_values=[1, 2, 3],
+        component_selection=MinimumCVMSE([1, 2]),
+        rank_selection=CVRank([1, 2, 3]),
         scoring=constant_scorer,
         cv=3,
     ).fit(X, Y)
 
-    best = search.select(rule="best_score")
+    best = search.select(component_selection=BestScore())
     assert best.n_components == 1
     assert best.predictor_rank == 1
     np.testing.assert_array_equal(search.component_path_.predictor_rank, np.array([1, 2]))
@@ -1490,8 +1382,8 @@ def test_global_tie_breaking_prefers_lower_components_then_rank() -> None:
 def test_explicit_max_predictor_rank_restricts_the_full_domain() -> None:
     X, Y = _data()
     search = PiPLSSearchCV(
-        n_components_values=[1],
-        max_predictor_rank=3,
+        component_selection=FixedComponents(1),
+        rank_selection=CVRank(max_predictor_rank=3),
         cv=3,
     ).fit(X, Y)
 
@@ -1506,24 +1398,17 @@ def test_low_samples_per_predictor_rank_warns_for_epv() -> None:
     X, Y = _data()
     with pytest.warns(PredictorRankSupportWarning, match="statistical support"):
         PiPLSSearchCV(
-            n_components_values=[1],
-            predictor_rank_values="epv",
-            samples_per_predictor_rank=4,
+            component_selection=FixedComponents(1),
+            rank_selection=EPVRank(samples_per_rank=4),
             cv=3,
         ).fit(X, Y)
 
 
-def test_nondefault_samples_per_predictor_rank_requires_epv() -> None:
-    X, Y = _data()
-    with pytest.raises(
-        ValueError,
-        match='predictor_rank_values="epv"',
-    ):
-        PiPLSSearchCV(
-            n_components_values=[1],
-            samples_per_predictor_rank=5,
-            cv=3,
-        ).fit(X, Y)
+def test_epv_coefficient_is_not_a_search_or_cv_rank_parameter() -> None:
+    with pytest.raises(TypeError, match="samples_per_predictor_rank"):
+        PiPLSSearchCV(samples_per_predictor_rank=5)
+    with pytest.raises(TypeError, match="samples_per_rank"):
+        CVRank(samples_per_rank=5)
 
 
 def test_oof_generation_does_not_rescore_the_selected_candidate() -> None:
@@ -1541,37 +1426,46 @@ def test_oof_generation_does_not_rescore_the_selected_candidate() -> None:
         return 0.0
 
     search = PiPLSSearchCV(
-        n_components_values=[1],
-        predictor_rank_values=[1],
-        max_predictor_rank=1,
+        component_selection=FixedComponents(1),
+        rank_selection=FixedRank(1),
         cv=3,
         scoring=counting_scorer,
         n_jobs=1,
     ).fit(X, Y)
     selection = search.select(n_components=1)
-    search.oof_report(X, Y, selection=selection)
+    native_report(
+        search.fit_selected(X, Y, selection=selection),
+        X, Y, cv=search.cv_splits_, n_jobs=search.n_jobs,
+    )
 
     assert calls == 3
 
 
-def test_path_suppresses_direct_fit_support_warning_through_oof_and_post_fit_refit() -> None:
+def test_path_suppresses_support_warning_but_native_cv_preserves_it() -> None:
     X, Y = _data(12)
 
     with warnings.catch_warnings():
         warnings.simplefilter("error", PredictorRankSupportWarning)
         search = PiPLSSearchCV(
-            n_components_values=[1],
-            predictor_rank_values=[4],
-            max_predictor_rank=4,
+            component_selection=FixedComponents(1),
+            rank_selection=FixedRank(4),
             cv=3,
             n_jobs=1,
         ).fit(X, Y)
-        model = search.refit(X, Y, rule="best_score")
-        report = search.oof_report(X, Y, selection=model.selection_)
+        model = search.fit_selected(
+            X,
+            Y,
+            selection=search.select(component_selection=BestScore()),
+        )
+    with pytest.warns(PredictorRankSupportWarning):
+        report = native_report(
+            model,
+            X, Y, cv=search.cv_splits_, n_jobs=search.n_jobs,
+        )
 
     assert model.selection_.predictor_rank == 4
     assert isinstance(model, PiPLSRegression)
-    assert model.predictor_rank == 4
+    assert model.predictor_rank_ == 4
     np.testing.assert_array_equal(report.oof_prediction_counts, np.ones(X.shape[0]))
 
 
@@ -1580,72 +1474,69 @@ def test_path_does_not_suppress_unrelated_estimator_warnings() -> None:
     pipeline = Pipeline(
         [
             ("warning", _WarningTransformer()),
-            ("regression", PiPLSRegression(n_components=1, predictor_rank=1)),
+            ("regression", PiPLSRegression(n_components=1, rank_selection=FixedRank(1))),
         ]
     )
 
     with pytest.warns(RuntimeWarning, match="unrelated path warning"):
         search = PiPLSSearchCV(
             estimator=pipeline,
-            n_components_values=[1],
-            predictor_rank_values=[1],
-            max_predictor_rank=1,
+            component_selection=FixedComponents(1),
+            rank_selection=FixedRank(1),
             cv=2,
             n_jobs=1,
         ).fit(X, Y)
     selection = search.select(n_components=1)
     with pytest.warns(RuntimeWarning, match="unrelated path warning"):
-        search.oof_report(X, Y, selection=selection)
+        native_report(
+            search.fit_selected(X, Y, selection=selection),
+            X, Y, cv=search.cv_splits_, n_jobs=search.n_jobs,
+        )
     with pytest.warns(RuntimeWarning, match="unrelated path warning"):
-        search.refit(X, Y, n_components=1)
+        search.fit_selected(X, Y, selection=search.select(n_components=1))
 
 
 def test_path_clones_the_fixed_estimator_template_without_mutating_it() -> None:
     X, Y = _data()
-    template = PiPLSRegression(n_components=2, predictor_rank=2)
+    template = PiPLSRegression(n_components=2, rank_selection=FixedRank(2))
 
     search = PiPLSSearchCV(
         estimator=template,
-        n_components_values=[1],
-        predictor_rank_values=[3],
-        max_predictor_rank=3,
+        component_selection=FixedComponents(1),
+        rank_selection=FixedRank(3),
         cv=3,
         n_jobs=1,
     ).fit(X, Y)
-    model = search.refit(X, Y, n_components=1)
+    model = search.fit_selected(X, Y, selection=search.select(n_components=1))
 
     assert template.n_components == 2
-    assert template.predictor_rank == 2
+    assert template.rank_selection.rank == 2
     assert not hasattr(template, "coef_")
     assert model.n_components == 1
-    assert model.predictor_rank == 3
+    assert model.predictor_rank_ == 3
 
 
 @pytest.mark.parametrize(
-    ("keyword", "value", "message"),
+    ("kwargs", "message"),
     [
-        ("search_method", "unsupported", "search_method"),
-        ("max_predictor_rank", 0, "max_predictor_rank"),
-        ("max_predictor_rank", "unsupported", "max_predictor_rank"),
-        ("samples_per_predictor_rank", 0.0, "positive finite"),
-        ("samples_per_predictor_rank", np.inf, "positive finite"),
-        ("samples_per_predictor_rank", True, "positive finite"),
-        ("n_components_values", [], "must not be empty"),
-        ("n_components_values", None, 'must be "all"'),
-        ("n_components_values", "everything", 'must be "all"'),
-        ("scoring", "not_a_scorer", "Unknown scoring"),
-        ("predictor_rank_values", [1.0], "positive integer"),
-        ("predictor_rank_values", "unsupported", "must be None"),
-        ("n_jobs", 0, "must not be zero"),
+        ({"rank_selection": CVRank(search_method="unsupported")}, "search_method"),
+        ({"rank_selection": CVRank(max_predictor_rank=0)}, "max_predictor_rank"),
+        ({"rank_selection": CVRank(max_predictor_rank="unsupported")}, "max_predictor_rank"),
+        ({"rank_selection": EPVRank(0.0)}, "positive finite"),
+        ({"rank_selection": EPVRank(np.inf)}, "positive finite"),
+        ({"rank_selection": EPVRank(True)}, "positive finite"),
+        ({"component_selection": MinimumCVMSE([])}, "must not be empty"),
+        ({"component_selection": MinimumCVMSE(None)}, 'must be "all"'),
+        ({"component_selection": MinimumCVMSE("everything")}, 'must be "all"'),
+        ({"scoring": "not_a_scorer"}, "Unknown scoring"),
+        ({"rank_selection": CVRank([1.0])}, "positive integer"),
+        ({"rank_selection": "unsupported"}, "rank_selection"),
+        ({"component_selection": "unsupported"}, "component_selection"),
+        ({"n_jobs": 0}, "must not be zero"),
     ],
 )
-def test_invalid_public_controls_are_rejected(
-    keyword: str,
-    value: object,
-    message: str,
-) -> None:
+def test_invalid_public_controls_are_rejected(kwargs: dict, message: str) -> None:
     X, Y = _data()
-    kwargs = {keyword: value}
     with pytest.raises(ValueError, match=message):
         PiPLSSearchCV(**kwargs).fit(X, Y)
 
@@ -1653,9 +1544,8 @@ def test_invalid_public_controls_are_rejected(
 def test_component_path_exposes_conditional_scores_and_cv_mse_summaries() -> None:
     X, Y = _data()
     search = PiPLSSearchCV(
-        n_components_values=[1, 2],
-        predictor_rank_values=[1, 2, 3, 4],
-        search_method="exhaustive",
+        component_selection=MinimumCVMSE([1, 2]),
+        rank_selection=CVRank([1, 2, 3, 4]),
         cv=3,
         n_jobs=1,
     ).fit(X, Y)
@@ -1686,7 +1576,7 @@ def test_component_path_exposes_conditional_scores_and_cv_mse_summaries() -> Non
             search.cv_results_["std_response_standardized_mse"][index]
         )
 
-    selected = search.select(rule="best_score")
+    selected = search.select(component_selection=BestScore())
     best_index = np.flatnonzero(
         (search.cv_results_["n_components"] == selected.n_components)
         & (search.cv_results_["predictor_rank"] == selected.predictor_rank)
@@ -1731,8 +1621,8 @@ def test_cv_mse_summaries_use_equal_weight_for_every_materialized_split(
 ) -> None:
     X, Y = _data(n_samples=18)
     search = PiPLSSearchCV(
-        n_components_values=[1],
-        predictor_rank_values=[1],
+        component_selection=FixedComponents(1),
+        rank_selection=FixedRank(1),
         cv=cv,
         n_jobs=1,
     ).fit(X, Y)
@@ -1764,9 +1654,8 @@ def test_cv_mse_summaries_use_equal_weight_for_every_materialized_split(
 def test_predictor_rank_profile_is_sorted_and_consistent_with_cv_results() -> None:
     X, Y = _data()
     search = PiPLSSearchCV(
-        n_components_values=[1, 2],
-        predictor_rank_values=[1, 2, 3, 4],
-        search_method="exhaustive",
+        component_selection=MinimumCVMSE([1, 2]),
+        rank_selection=CVRank([1, 2, 3, 4]),
         cv=3,
         n_jobs=1,
     ).fit(X, Y)
@@ -1811,7 +1700,9 @@ def test_predictor_rank_profile_requires_fitted_evaluated_component_count() -> N
         search.predictor_rank_profile(1)
 
     X, Y = _data()
-    search.set_params(n_components_values=[1, 2], cv=3).fit(X, Y)
+    search.set_params(
+        component_selection=MinimumCVMSE([1, 2]), rank_selection=CVRank(), cv=3
+    ).fit(X, Y)
     with pytest.raises(ValueError, match="was not evaluated"):
         search.predictor_rank_profile(3)
     with pytest.raises(ValueError, match="must be an integer"):
@@ -1819,57 +1710,44 @@ def test_predictor_rank_profile_requires_fitted_evaluated_component_count() -> N
 
 
 @pytest.mark.parametrize(
-    ("predictor_rank_values", "expected_policy"),
-    [
-        (None, "optimized"),
-        ([3], "fixed"),
-        ("epv", "epv"),
-        ([2, 3, 4], "optimized"),
-    ],
+    ("rank_rule", "expected_policy"),
+    [(CVRank(), "optimized"), (FixedRank(3), "fixed"), (EPVRank(), "epv"),
+     (CVRank([2, 3, 4]), "optimized"), (CVRank([3]), "optimized")],
 )
-def test_component_path_records_predictor_rank_policy(
-    predictor_rank_values: object,
-    expected_policy: str,
-) -> None:
+def test_component_path_records_predictor_rank_policy(rank_rule, expected_policy: str) -> None:
     X, Y = _data()
     search = PiPLSSearchCV(
-        n_components_values=[1, 2],
-        predictor_rank_values=predictor_rank_values,
-        cv=3,
-        n_jobs=1,
+        component_selection=MinimumCVMSE([1, 2]), rank_selection=rank_rule, cv=3, n_jobs=1
     ).fit(X, Y)
-
     assert search.component_path_.predictor_rank_policy == expected_policy
     if expected_policy == "optimized":
         assert search.component_path_.predictor_rank_evidence is not None
     else:
         assert search.component_path_.predictor_rank_evidence is None
-    if expected_policy == "fixed":
-        np.testing.assert_array_equal(
-            search.component_path_.predictor_rank,
-            np.array([3, 3]),
-        )
     if expected_policy == "epv":
+        assert search.component_path_.predictor_rank.tolist() == [None, None]
         np.testing.assert_array_equal(
-            search.component_path_.predictor_rank,
-            np.full(2, 4),
+            search.component_path_.split_predictor_ranks, np.full((2, 3), 3)
         )
-
-    profile = search.predictor_rank_profile(2)
-    assert profile.selection.predictor_rank == search.select(
-        n_components=2
-    ).predictor_rank
-    if expected_policy in {"fixed", "epv"}:
-        assert profile.predictor_rank.size == 1
+        with pytest.raises(ValueError, match="not an integer rank profile"):
+            search.predictor_rank_profile(2)
+    else:
+        profile = search.predictor_rank_profile(2)
+        assert profile.selection.predictor_rank == search.select(n_components=2).predictor_rank
+        if expected_policy == "fixed":
+            np.testing.assert_array_equal(search.component_path_.predictor_rank, [3, 3])
+            assert profile.predictor_rank.size == 1
 
 
 def test_fixed_predictor_rank_must_support_every_component_count() -> None:
     X, Y = _data()
 
-    with pytest.raises(ValueError, match=r"n_components_values values must lie in \[1, 2\]"):
+    with pytest.raises(
+        ValueError, match=r"component_selection.candidates values must lie in \[1, 2\]"
+    ):
         PiPLSSearchCV(
-            n_components_values=[1, 2, 3],
-            predictor_rank_values=[2],
+            component_selection=MinimumCVMSE([1, 2, 3]),
+            rank_selection=FixedRank(2),
             cv=3,
         ).fit(X, Y)
 
@@ -1877,70 +1755,65 @@ def test_fixed_predictor_rank_must_support_every_component_count() -> None:
 def test_oof_report_uses_existing_model_selection() -> None:
     X, Y = _selection_data()
     search = PiPLSSearchCV(
-        n_components_values=[1, 2, 3],
-        predictor_rank_values=[1, 2, 3, 4],
-        search_method="exhaustive",
+        component_selection=MinimumCVMSE([1, 2, 3]),
+        rank_selection=CVRank([1, 2, 3, 4]),
         cv=4,
         n_jobs=1,
     ).fit(X, Y)
-    model = search.refit(
+    model = search.fit_selected(
         X,
         Y,
-        rule="minimum_cv_mse",
-        relative_tolerance=0.10,
+        selection=search.select(component_selection=MinimumCVMSE(relative_tolerance=0.1)),
     )
 
     before = pickle.dumps(search)
-    report = search.oof_report(X, Y, selection=model.selection_)
+    report = native_report(
+        model,
+        X, Y, cv=search.cv_splits_, n_jobs=search.n_jobs,
+    )
 
-    assert report.selection is model.selection_
-    assert report.selection.rule == "minimum_cv_mse"
-    assert report.selection.reference_minimum is not None
-    assert report.selection.cv_mse_threshold is not None
+    assert all(f.selection is None for f in report.fold_results)
+    assert model.selection_.rule == "minimum_cv_mse"
+    assert model.selection_.reference_minimum is not None
+    assert model.selection_.cv_mse_threshold is not None
     assert pickle.dumps(search) == before
 
 
-def test_oof_report_rejects_non_result_and_incompatible_selection() -> None:
+def test_fit_selected_rejects_non_result_and_incompatible_selection() -> None:
     X, Y = _data()
     search = PiPLSSearchCV(
-        n_components_values=[1, 2],
-        predictor_rank_values=[1, 2, 3],
-        search_method="exhaustive",
+        component_selection=MinimumCVMSE([1, 2]),
+        rank_selection=CVRank([1, 2, 3]),
         cv=3,
         n_jobs=1,
     ).fit(X, Y)
 
     with pytest.raises(TypeError, match="selection must be a PiPLSSelection"):
-        search.oof_report(X, Y, selection=object())  # type: ignore[arg-type]
-    with pytest.raises(TypeError, match="selection must be a PiPLSSelection"):
-        search.refit(X, Y, selection=object())  # type: ignore[arg-type]
+        search.fit_selected(X, Y, selection=object())  # type: ignore[arg-type]
 
     other = PiPLSSearchCV(
-        n_components_values=[1],
-        predictor_rank_values=[1],
+        component_selection=FixedComponents(1),
+        rank_selection=FixedRank(1),
         cv=3,
         n_jobs=1,
     ).fit(X, Y)
     other_selection = other.select(n_components=1)
     with pytest.raises(ValueError, match="not compatible with this fitted search"):
-        search.oof_report(X, Y, selection=other_selection)
-    with pytest.raises(ValueError, match="not compatible with this fitted search"):
-        search.refit(X, Y, selection=other_selection)
+        search.fit_selected(X, Y, selection=other_selection)
 
 
 def test_least_squares_search_pickle_round_trip_preserves_template_and_refit() -> None:
     X, Y = _data()
     template = PiPLSRegression(
         n_components=1,
-        predictor_rank=1,
+        rank_selection=FixedRank(1),
         response_subspace="least_squares",
         svd_solver="full",
     )
     search = PiPLSSearchCV(
         estimator=template,
-        n_components_values=[1, 2],
-        predictor_rank_values=[1, 2, 3],
-        search_method="exhaustive",
+        component_selection=MinimumCVMSE([1, 2]),
+        rank_selection=CVRank([1, 2, 3]),
         cv=3,
         n_jobs=1,
     ).fit(X, Y)
@@ -1950,10 +1823,10 @@ def test_least_squares_search_pickle_round_trip_preserves_template_and_refit() -
     assert restored.estimator.response_subspace == "least_squares"
 
     selection = restored.select(n_components=2)
-    model = restored.refit(X, Y, selection=selection)
+    model = restored.fit_selected(X, Y, selection=selection)
     fresh = PiPLSRegression(
         n_components=selection.n_components,
-        predictor_rank=selection.predictor_rank,
+        rank_selection=FixedRank(selection.predictor_rank),
         response_subspace="least_squares",
         svd_solver="full",
     ).fit(X, Y)
@@ -1970,14 +1843,11 @@ def test_predictor_rank_relative_tolerance_conditions_the_component_path() -> No
 
     def scorer(estimator: object, X_validation: object, y_validation: object) -> float:
         del X_validation, y_validation
-        return score_by_rank[int(estimator.predictor_rank)]
+        return score_by_rank[int(estimator.predictor_rank_)]
 
     search = PiPLSSearchCV(
-        n_components_values=[1],
-        predictor_rank_values=[1, 2, 3],
-        max_predictor_rank=3,
-        search_method="exhaustive",
-        predictor_rank_relative_tolerance=0.10,
+        component_selection=FixedComponents(1),
+        rank_selection=CVRank([1, 2, 3], max_predictor_rank=3, relative_tolerance=0.10),
         scoring=scorer,
         cv=3,
         n_jobs=1,
@@ -2000,11 +1870,14 @@ def test_predictor_rank_relative_tolerance_conditions_the_component_path() -> No
     assert profile.selection == selected
     assert search.component_path_.predictor_rank_evidence == (evidence,)
 
-    model = search.refit(X, Y, n_components=1)
-    report = search.oof_report(X, Y, selection=model.selection_)
+    model = search.fit_selected(X, Y, selection=search.select(n_components=1))
+    report = native_report(
+        model,
+        X, Y, cv=search.cv_splits_, n_jobs=search.n_jobs,
+    )
     assert model.selection_ == selected
-    assert report.selection == selected
-    assert report.selection.predictor_rank_evidence is evidence
+    assert all(f.predictor_rank == selected.predictor_rank for f in report.fold_results)
+    assert model.selection_.predictor_rank_evidence is evidence
 
 
 def test_predictor_rank_absolute_tolerance_can_control_qualification() -> None:
@@ -2013,15 +1886,16 @@ def test_predictor_rank_absolute_tolerance_can_control_qualification() -> None:
 
     def scorer(estimator: object, X_validation: object, y_validation: object) -> float:
         del X_validation, y_validation
-        return score_by_rank[int(estimator.predictor_rank)]
+        return score_by_rank[int(estimator.predictor_rank_)]
 
     search = PiPLSSearchCV(
-        n_components_values=[1],
-        predictor_rank_values=[1, 2, 3],
-        max_predictor_rank=3,
-        search_method="exhaustive",
-        predictor_rank_relative_tolerance=0.10,
-        predictor_rank_absolute_tolerance=0.05,
+        component_selection=FixedComponents(1),
+        rank_selection=CVRank(
+            [1, 2, 3],
+            max_predictor_rank=3,
+            relative_tolerance=0.10,
+            absolute_tolerance=0.05,
+        ),
         scoring=scorer,
         cv=3,
         n_jobs=1,
@@ -2045,15 +1919,12 @@ def test_best_score_selects_from_the_conditioned_component_path() -> None:
 
     def scorer(estimator: object, X_validation: object, y_validation: object) -> float:
         del X_validation, y_validation
-        key = (int(estimator.n_components), int(estimator.predictor_rank))
+        key = (int(estimator.n_components), int(estimator.predictor_rank_))
         return score_by_pair[key]
 
     search = PiPLSSearchCV(
-        n_components_values=[1, 2],
-        predictor_rank_values=[1, 2, 3],
-        max_predictor_rank=3,
-        search_method="exhaustive",
-        predictor_rank_relative_tolerance=0.10,
+        component_selection=MinimumCVMSE([1, 2]),
+        rank_selection=CVRank([1, 2, 3], max_predictor_rank=3, relative_tolerance=0.10),
         scoring=scorer,
         cv=3,
         n_jobs=1,
@@ -2067,7 +1938,7 @@ def test_best_score_selects_from_the_conditioned_component_path() -> None:
     np.testing.assert_array_equal(search.component_path_.predictor_rank, [1, 2])
     np.testing.assert_allclose(search.component_path_.mean_test_score, [0.91, 0.95])
 
-    best = search.select(rule="best_score")
+    best = search.select(component_selection=BestScore())
     assert (best.n_components, best.predictor_rank) == (2, 2)
     assert best.mean_test_score == pytest.approx(0.95)
 
@@ -2079,26 +1950,25 @@ def test_predictor_rank_tolerance_refines_adaptive_candidate_coverage() -> None:
 
     def scorer(estimator: object, X_validation: object, y_validation: object) -> float:
         del X_validation, y_validation
-        return float(estimator.predictor_rank) / 30.0
+        return float(estimator.predictor_rank_) / 30.0
 
     common = {
-        "n_components_values": [1],
-        "predictor_rank_values": list(range(1, 31)),
-        "max_predictor_rank": 30,
-        "search_method": "adaptive",
+        "component_selection": FixedComponents(1),
         "scoring": scorer,
         "cv": 3,
         "n_jobs": 1,
     }
     exact = PiPLSSearchCV(
         **common,
-        predictor_rank_relative_tolerance=0.0,
-        predictor_rank_absolute_tolerance=0.0,
+        rank_selection=CVRank(list(range(1, 31)), max_predictor_rank=30,
+                              search_method="adaptive", relative_tolerance=0.0,
+                              absolute_tolerance=0.0),
     ).fit(X, Y)
     tolerant = PiPLSSearchCV(
         **common,
-        predictor_rank_relative_tolerance=0.50,
-        predictor_rank_absolute_tolerance=np.inf,
+        rank_selection=CVRank(list(range(1, 31)), max_predictor_rank=30,
+                              search_method="adaptive", relative_tolerance=0.50,
+                              absolute_tolerance=np.inf),
     ).fit(X, Y)
 
     exact_ranks = exact.predictor_rank_profile(1).predictor_rank
@@ -2110,39 +1980,24 @@ def test_predictor_rank_tolerance_refines_adaptive_candidate_coverage() -> None:
     assert not tolerant.search_is_exhaustive_
 
 
-@pytest.mark.parametrize("predictor_rank_values", ([3], "epv"))
-@pytest.mark.parametrize(
-    "tolerance_kwargs",
-    (
-        {"predictor_rank_relative_tolerance": 0.10},
-        {"predictor_rank_absolute_tolerance": 0.10},
-    ),
-)
-def test_nondefault_predictor_rank_tolerances_require_optimized_policy(
-    predictor_rank_values: object,
-    tolerance_kwargs: dict[str, float],
-) -> None:
-    X, Y = _data()
-    with pytest.raises(ValueError, match="optimized predictor-rank policy"):
-        PiPLSSearchCV(
-            n_components_values=[1, 2],
-            predictor_rank_values=predictor_rank_values,
-            cv=3,
-            **tolerance_kwargs,
-        ).fit(X, Y)
+@pytest.mark.parametrize("factory, args", [(FixedRank, (3,)), (EPVRank, (5,))])
+@pytest.mark.parametrize("keyword", ["relative_tolerance", "absolute_tolerance"])
+def test_non_cv_rank_rules_do_not_accept_rank_tolerances(factory, args, keyword):
+    with pytest.raises(TypeError, match=keyword):
+        factory(*args, **{keyword: 0.10})
 
 
 @pytest.mark.parametrize(
     ("keyword", "value", "message"),
     [
-        ("predictor_rank_relative_tolerance", -0.1, "finite nonnegative"),
-        ("predictor_rank_relative_tolerance", np.inf, "finite nonnegative"),
-        ("predictor_rank_relative_tolerance", np.nan, "finite nonnegative"),
-        ("predictor_rank_relative_tolerance", True, "finite nonnegative"),
-        ("predictor_rank_absolute_tolerance", -0.1, "nonnegative real"),
-        ("predictor_rank_absolute_tolerance", np.nan, "nonnegative real"),
-        ("predictor_rank_absolute_tolerance", -np.inf, "nonnegative real"),
-        ("predictor_rank_absolute_tolerance", False, "nonnegative real"),
+        ("relative_tolerance", -0.1, "finite nonnegative"),
+        ("relative_tolerance", np.inf, "finite nonnegative"),
+        ("relative_tolerance", np.nan, "finite nonnegative"),
+        ("relative_tolerance", True, "finite nonnegative"),
+        ("absolute_tolerance", -0.1, "nonnegative real"),
+        ("absolute_tolerance", np.nan, "nonnegative real"),
+        ("absolute_tolerance", -np.inf, "nonnegative real"),
+        ("absolute_tolerance", False, "nonnegative real"),
     ],
 )
 def test_invalid_predictor_rank_tolerances_are_rejected(
@@ -2152,17 +2007,16 @@ def test_invalid_predictor_rank_tolerances_are_rejected(
 ) -> None:
     X, Y = _data()
     with pytest.raises(ValueError, match=message):
-        PiPLSSearchCV(**{keyword: value}).fit(X, Y)
+        PiPLSSearchCV(rank_selection=CVRank(**{keyword: value})).fit(X, Y)
 
 
 def test_predictor_rank_tolerance_parameters_clone_and_pickle() -> None:
     search = PiPLSSearchCV(
-        predictor_rank_relative_tolerance=0.10,
-        predictor_rank_absolute_tolerance=0.25,
+        rank_selection=CVRank(relative_tolerance=0.10, absolute_tolerance=0.25),
     )
     cloned = clone(search)
     restored = pickle.loads(pickle.dumps(search))
 
     for result in (cloned, restored):
-        assert result.predictor_rank_relative_tolerance == pytest.approx(0.10)
-        assert result.predictor_rank_absolute_tolerance == pytest.approx(0.25)
+        assert result.rank_selection.relative_tolerance == pytest.approx(0.10)
+        assert result.rank_selection.absolute_tolerance == pytest.approx(0.25)
