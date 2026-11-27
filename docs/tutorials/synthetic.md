@@ -34,13 +34,21 @@ The tutorial deliberately stops after one prediction plot. Scores, loadings, Π-
 plots, and nested CV diagnostics are introduced in the
 [complete Pulp tutorial](pulp.md).
 
+## Setup
+
+The following setup is taken from the maintained script. Run the snippets in a source-checkout
+script (`__file__` determines the default figure output directory).
+
+```python
+--8<-- "examples/02_synthetic_path_selection.py:synthetic-setup"
+```
+
 ## Define the validation splitter
 
 The component path uses reproducible shuffled five-fold cross-validation. The splitter definition
 is shown explicitly because it determines every fold-level fit and every CV-MSE value below:
 
 ```python
---8<-- "examples/02_synthetic_path_selection.py:import-synthetic-kfold"
 --8<-- "examples/02_synthetic_path_selection.py:define-synthetic-cv"
 ```
 
@@ -77,20 +85,21 @@ Fit the component search just as you would fit a PLS component search:
 predictor rank $r_\Pi$ is already incorporated into each row; it can be inspected later under
 [Optional: inspect the conditional predictor-rank profile](#inspect-conditional-predictor-rank-profile).
 
-At this stage the search owns validation evidence. It has not selected a component count or fitted
-a final model on all training observations.
+At this stage the search owns validation evidence and an automatic `selection_`. With
+`refit=False`, no final model has been fitted. The manual choice below need not agree with
+the automatic selection.
 
 ## Inspect the component path { #retrieve-selection-evidence }
 
 The component path is the PLS-like view of model complexity: one row for each evaluated $h$, with
-the conditionally resolved predictor rank already incorporated. Retrieve it without creating a
-selection:
+the conditionally resolved predictor rank already incorporated. Retrieve it before making a
+manual choice:
 
 ```python
 --8<-- "examples/02_synthetic_path_selection.py:inspect-synthetic-component-path"
 ```
 
-Define a local component-path plotter once, then render the unconditional path:
+Define a local component-path plotter once, then render the path without highlighting a selection:
 
 ```python
 --8<-- "examples/02_synthetic_path_selection.py:define-synthetic-component-path-plotter"
@@ -100,7 +109,7 @@ Define a local component-path plotter once, then render the unconditional path:
 --8<-- "examples/02_synthetic_path_selection.py:plot-synthetic-component-path"
 ```
 
-![Synthetic component path before selection](../assets/generated/synthetic/component_path.svg)
+![Synthetic component path before manual selection](../assets/generated/synthetic/component_path.svg)
 
 The mean CV-MSE falls markedly from one to two components and changes little at three. The bars
 show one population standard deviation across the materialized validation splits on either side
@@ -213,11 +222,10 @@ For ordinary manual selection, the essential sequence is:
 from sklearn.model_selection import KFold
 
 from pipls import PiPLSSearchCV
+from pipls.selection import RankSearch
 
 cv = KFold(n_splits=5, shuffle=True, random_state=0)
-from pipls.selection import CVRank
-
-search = PiPLSSearchCV(rank_selection=CVRank(), cv=cv).fit(X_train, Y_train)
+search = PiPLSSearchCV(rank_selection=RankSearch(), cv=cv, refit=False).fit(X_train, Y_train)
 
 path = search.component_path_
 # Inspect path before assigning chosen_n_components.

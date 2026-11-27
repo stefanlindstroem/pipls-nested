@@ -7,6 +7,7 @@ from collections.abc import Callable, Iterable
 from dataclasses import replace
 from functools import partial
 from typing import Any, cast
+from uuid import uuid4
 
 import numpy as np
 from numpy.typing import ArrayLike, NDArray
@@ -21,13 +22,13 @@ from sklearn.metrics import check_scoring, get_scorer
 from sklearn.pipeline import Pipeline
 from sklearn.utils import _safe_indexing, indexable
 from sklearn.utils.metaestimators import available_if
-from sklearn.utils.validation import check_is_fitted
+from sklearn.utils.validation import check_is_fitted, check_X_y
 
-from ._core import PredictorDecomposition
+from ._core import PredictorDecomposition, _as_positive_int
 from ._cv_engine import (
     Candidate,
     CandidateCache,
-    FoldDecompositions,
+    FoldPredictors,
     Scorer,
     _evaluate_candidate,
     _evaluate_candidate_batch,
@@ -47,7 +48,6 @@ from ._result_validation import _read_only_int_array
 from ._sklearn_compat import _terminal_pipeline_estimator, _validate_estimator_data
 from .component_path import (
     ComponentPath,
-    EPVParameters,
     PredictorRankEvidence,
     PredictorRankPolicy,
     PredictorRankProfile,
@@ -65,12 +65,14 @@ from .regression import (
 from .selection import (
     BestScore,
     CandidateValues,
-    CVRank,
     EPVRank,
     FixedComponents,
     FixedRank,
+    LocalRankPolicy,
     MinimumCVMSE,
-    _epv_rank_limit,
+    PredictorInfo,
+    RankSearch,
+    _describe_local_rank_policy,
     _resolve_absolute_tolerance,
     _resolve_relative_tolerance,
 )
@@ -84,6 +86,34 @@ _CONTROLLED_FIT_WARNING_CATEGORIES = (PredictorRankSupportWarning,)
 # Bound retained exact bases in the parent process; this is not a total memory limit.
 _MAX_RETAINED_BASIS_BYTES = 64 * 1024**2
 _MIN_EPV_SAMPLES_PER_RANK = 5
+
+
+def _validate_search_data(
+    X: ArrayLike,
+    y: ArrayLike,
+    *,
+    estimator: BaseEstimator | None = None,
+) -> FloatArray:
+    """Validate raw search data, recording input metadata only for a new search fit."""
+
+    validate = (
+        check_X_y if estimator is None
+        else partial(_validate_estimator_data, estimator, reset=True)
+    )
+    _, y_checked = cast(tuple[ArrayLike, ArrayLike], validate(
+        X,
+        y,
+        accept_sparse=False,
+        dtype=np.float64,
+        multi_output=True,
+        y_numeric=True,
+        ensure_min_samples=2,
+        copy=False,
+    ))
+    y_array = np.asarray(y_checked, dtype=np.float64)
+    if not np.isfinite(y_array).all():
+        raise ValueError("y must contain only finite values.")
+    return y_array
 
 
 def _component_index(path: ComponentPath, n_components: int) -> int:
@@ -142,7 +172,7 @@ class PiPLSSearchCV(
     r"""Cross-validated search over admissible Π-PLS component-count and predictor-rank pairs.
 
     Candidates are fitted independently in each training fold, with an integer
-    predictor rank or fit-local EPV rule. Use :meth:`select` and :meth:`fit_selected`
+    predictor rank or fit-local rank policy. Use :meth:`select` and :meth:`fit_selected`
     for manual selection and refitting.
 
     Parameters
@@ -150,10 +180,12 @@ class PiPLSSearchCV(
     estimator : PiPLSRegression, sklearn.pipeline.Pipeline or None, default=None
         Regression or pipeline ending in :class:`pipls.PiPLSRegression`.
         Clones replace only component count and rank configuration.
-        None uses a direct regression with EPVRank().
-    rank_selection : FixedRank, EPVRank, CVRank or None, default=None
-        Explicit rule overrides the cloned template; None inherits its rank rule
-        (EPVRank() for the default template).
+        None uses a direct regression template. Both structural dimensions are overridden.
+    rank_selection : LocalRankPolicy, RankSearch or None, default=None
+        None uses EPVRank(), independently of the regression template. Custom
+        callable policies receive PredictorInfo from each prepared training partition.
+        Data-dependent policy ranks are raised to the candidate component count when needed.
+        Use direct regression or a standard sklearn Pipeline for custom policies.
     component_selection : FixedComponents, MinimumCVMSE, BestScore or None, default=None
         Component domain and default selection rule. None uses MinimumCVMSE().
     cv : int, splitter, iterable or None, default=5
@@ -184,28 +216,32 @@ class PiPLSSearchCV(
         relative to the input of this search.
     max_predictor_rank_ : int
         Common predictor-rank feasibility bound across the training folds and
-        eventual refit partition. For fit-local EPV it bounds the admissible
+        eventual refit partition. For a data-dependent local policy it bounds the admissible
         component counts; individual fits may realize larger predictor ranks.
     search_is_exhaustive_ : bool
         Whether every admissible pair was evaluated.
-    rank_selection_ : FixedRank, EPVRank or CVRank
-        Resolved clone of the rank rule used during fitting.
+    rank_selection_ : LocalRankPolicy or RankSearch
+        Defensive clone of the rank rule used during fitting.
     component_selection_ : FixedComponents, MinimumCVMSE or BestScore
-        Resolved clone of the configured component rule.
+        Defensive clone of the configured component rule.
     scorer_ : callable
         Validated scikit-learn scorer used during fitting.
     cv_results_ : dict of str to ndarray
-        Candidate columns ``n_components`` and ``predictor_rank`` (None for EPV),
-        split and summary scores, response-standardized MSE, timings and minimum
+        Candidate columns ``n_components`` and ``predictor_rank`` (None for a
+        data-dependent local policy), split and summary scores, response-standardized
+        MSE, timings and minimum
         score ranks with numerical ties.
-        ``split{k}_predictor_rank`` stores realized ranks; ``epv_parameters`` stores
-        the immutable EPV configuration (None for integer ranks).
+        ``split{k}_predictor_rank`` stores realized ranks; ``refit_predictor_rank``
+        stores the full-input rank and ``rank_policy_description`` describes a
+        data-dependent local policy (None for integer candidates). Local-policy
+        params rows contain the search rank_selection rather than a fixed predictor_rank.
     selection_ : Selection
         Automatically selected conditioned path row.
     best_index_ : int
         Candidate index of that selection in cv_results_.
     best_params_ : dict
-        Selected regression configuration, including pipeline parameter prefixes.
+        Fixed integer dimensions for the full-input regression, including pipeline
+        parameter prefixes, even with refit=False.
     best_score_ : float
         Mean configured CV score of the selected candidate, not necessarily the maximum.
     best_estimator_ : estimator
@@ -219,7 +255,7 @@ class PiPLSSearchCV(
         self,
         estimator: Any | None = None,
         *,
-        rank_selection: FixedRank | EPVRank | CVRank | None = None,
+        rank_selection: LocalRankPolicy | RankSearch | None = None,
         component_selection: FixedComponents | MinimumCVMSE | BestScore | None = None,
         cv: object = 5,
         scoring: Scoring = neg_response_standardized_mse,
@@ -260,7 +296,7 @@ class PiPLSSearchCV(
 
         _clear_fitted_state(self)
         try:
-            self._fit(X, y, groups=groups)
+            refit_predictors = self._fit(X, y, groups=groups)
             self.selection_ = self.select()
             selected = self.selection_
             matches = np.flatnonzero(
@@ -269,12 +305,18 @@ class PiPLSSearchCV(
             )
             self.best_index_ = int(matches[0])
             self.best_score_ = float(selected.mean_test_score)
+            n_components_key, predictor_rank_key = _parameter_keys(
+                _parameter_prefix(self._estimator_template_)
+            )
+            assert selected.refit_predictor_rank is not None
             self.best_params_ = {
-                key: clone(value, safe=False)
-                for key, value in self.cv_results_["params"][self.best_index_].items()
+                n_components_key: selected.n_components,
+                predictor_rank_key: selected.refit_predictor_rank,
             }
             if self.refit:
-                self.best_estimator_ = self.fit_selected(X, y, selection=selected)
+                self.best_estimator_ = self._fit_selected(
+                    X, y, selection=selected, fold=refit_predictors
+                )
             return self
         except Exception:
             _clear_fitted_state(self)
@@ -286,48 +328,37 @@ class PiPLSSearchCV(
         y: ArrayLike,
         *,
         groups: ArrayLike | None,
-    ) -> PiPLSSearchCV:
-        template = PiPLSRegression(n_components=1) if self.estimator is None else self.estimator
-        param_prefix = _parameter_prefix(template)
-        rank_rule, component_rule = self._resolve_rules(template)
-        scorer = self._validate_constructor_parameters(template)
-        epv_rule = rank_rule if isinstance(rank_rule, EPVRank) else None
-        # Candidate evaluation overrides the cloned template, never the caller's estimator.
-        prefix = f"{param_prefix}__" if param_prefix else ""
-        template = clone(template).set_params(**{f"{prefix}rank_selection": epv_rule})
-        self._estimator_template_ = clone(template)
-        self.rank_selection_ = clone(rank_rule)
-        self.component_selection_ = clone(component_rule)
-        validated = _validate_estimator_data(
-            self,
-            X,
-            y,
-            reset=True,
-            accept_sparse=False,
-            dtype=np.float64,
-            multi_output=True,
-            y_numeric=True,
-            ensure_min_samples=2,
-            copy=False,
+    ) -> FoldPredictors:
+        template = (
+            PiPLSRegression(n_components=1, predictor_rank=1)
+            if self.estimator is None else self.estimator
         )
-        _, y_checked = cast(tuple[ArrayLike, ArrayLike], validated)
-        y_array = np.asarray(y_checked, dtype=np.float64)
+        param_prefix = _parameter_prefix(template)
+        rank_rule, component_rule = self._resolve_rules()
+        scorer = self._validate_constructor_parameters(template)
+        rank_rule = cast(LocalRankPolicy | RankSearch, clone(rank_rule, safe=False))
+        self._estimator_template_ = clone(template)
+        self._rank_selection_ = clone(rank_rule, safe=False)
+        self._component_selection_ = clone(component_rule)
+        search_fit_id = uuid4().hex
+        y_array = _validate_search_data(X, y, estimator=self)
         y_2d = y_array.reshape(-1, 1) if y_array.ndim == 1 else y_array
         self.n_targets_ = int(y_2d.shape[1])
         X_indexable, y_indexable = indexable(X, y)
 
-        n_components_key, rank_selection_key = _parameter_keys(param_prefix)
+        n_components_key, predictor_rank_key = _parameter_keys(param_prefix)
         materialized = _materialize_cv_splits(self.cv, X_indexable, y_indexable, groups=groups)
         self._cv_splits_ = materialized.splits
         _validate_singleton_validation_scoring(self.scoring, self._cv_splits_)
         self.n_splits_ = len(self._cv_splits_)
-        fold_feature_limit, fold_numerical_rank_limit, predictor_decompositions = (
+        fold_feature_limit, fold_numerical_rank_limit, fold_predictors = (
             _fold_predictor_limits(
                 template=template,
                 X=X_indexable,
                 y=y_indexable,
                 splits=self._cv_splits_,
                 rank_rule=rank_rule,
+                refit=bool(self.refit),
             )
         )
         dimensional_limit = _hard_predictor_rank_limit(
@@ -335,20 +366,21 @@ class PiPLSSearchCV(
             n_train_min=materialized.n_train_min,
         )
         hard_limit = min(dimensional_limit, fold_numerical_rank_limit)
-        cap = rank_rule.max_rank if isinstance(rank_rule, (CVRank, EPVRank)) else None
+        cap = (
+            rank_rule.max_rank
+            if isinstance(rank_rule, RankSearch) else None
+        )
         self.max_predictor_rank_ = hard_limit if cap is None else min(int(cap), hard_limit)
         predictor_rank_values: IntArray | None
+        local_rule: LocalRankPolicy | None = None
         predictor_rank_relative_tolerance: float | None = None
         predictor_rank_absolute_tolerance: float | None = None
-        if isinstance(rank_rule, EPVRank):
-            predictor_rank_policy: PredictorRankPolicy = "epv"
-            predictor_rank_values = None
-        elif isinstance(rank_rule, FixedRank):
-            predictor_rank_policy = "fixed"
+        if type(rank_rule) is FixedRank:
+            predictor_rank_policy: PredictorRankPolicy = "fixed"
             predictor_rank_values = _resolve_integer_values(
                 [rank_rule.rank], name="rank_selection", lower=1, upper=self.max_predictor_rank_
             )
-        else:
+        elif isinstance(rank_rule, RankSearch):
             predictor_rank_policy = "cv"
             values = None if isinstance(rank_rule.candidates, str) else rank_rule.candidates
             predictor_rank_values = _resolve_integer_values(
@@ -360,6 +392,10 @@ class PiPLSSearchCV(
             predictor_rank_absolute_tolerance = _resolve_absolute_tolerance(
                 rank_rule.absolute_tolerance
             )
+        else:
+            predictor_rank_policy = "local"
+            predictor_rank_values = None
+            local_rule = rank_rule
 
         h_limit = min(
             self.n_targets_,
@@ -398,13 +434,13 @@ class PiPLSSearchCV(
             _evaluate_candidate,
             template=template,
             n_components_key=n_components_key,
-            rank_selection_key=rank_selection_key,
+            predictor_rank_key=predictor_rank_key,
             scorer=scorer,
             use_default_scoring=self.scoring is neg_response_standardized_mse,
             X=X_indexable,
             y=y_indexable,
             splits=self._cv_splits_,
-            predictor_decompositions=predictor_decompositions,
+            fold_predictors=fold_predictors[:-1],
             ignored_warning_categories=_CONTROLLED_FIT_WARNING_CATEGORIES,
         )
         evaluate = partial(
@@ -413,7 +449,7 @@ class PiPLSSearchCV(
             evaluate_candidate=evaluate_candidate,
             n_jobs=self.n_jobs,
         )
-        if not isinstance(rank_rule, CVRank) or rank_rule.search_method == "exhaustive":
+        if not isinstance(rank_rule, RankSearch) or rank_rule.search_method == "exhaustive":
             evaluate(admissible)
         else:
             assert predictor_rank_values is not None
@@ -431,27 +467,25 @@ class PiPLSSearchCV(
         evaluated_pairs = tuple(sorted(cache, key=lambda pair: (pair[0], pair[1] or 0)))
         self.search_is_exhaustive_ = len(evaluated_pairs) == len(admissible)
 
-        epv_parameters: EPVParameters | None = None
-        if epv_rule is not None:
-            epv_parameters = (
-                float(epv_rule.samples_per_rank),
-                None if epv_rule.max_rank is None
-                else int(epv_rule.max_rank),
-            )
+        rank_policy_description = (
+            _describe_local_rank_policy(local_rule) if local_rule is not None else None
+        )
+        local_refit_rank = fold_predictors[-1].local_rank if local_rule is not None else None
         self.cv_results_ = _build_cv_results(
             cache=cache,
             evaluated_pairs=evaluated_pairs,
-            epv_parameters=epv_parameters,
+            rank_policy_description=rank_policy_description,
+            local_refit_rank=local_refit_rank,
         )
         params = np.empty(len(evaluated_pairs), dtype=object)
         for index, (h, rank) in enumerate(evaluated_pairs):
-            candidate_rule: FixedRank | EPVRank
             if rank is None:
-                assert epv_rule is not None
-                candidate_rule = clone(epv_rule)
+                assert local_rule is not None
+                params[index] = {
+                    n_components_key: h, "rank_selection": clone(local_rule, safe=False),
+                }
             else:
-                candidate_rule = FixedRank(rank)
-            params[index] = {n_components_key: h, rank_selection_key: candidate_rule}
+                params[index] = {n_components_key: h, predictor_rank_key: rank}
         self.cv_results_["params"] = params
         conditional_indices: list[int] = []
         predictor_rank_evidence: list[PredictorRankEvidence] = []
@@ -496,7 +530,7 @@ class PiPLSSearchCV(
                     )
                 )
             else:
-                # Fixed and EPV policies evaluate one candidate per component count.
+                # Local policies evaluate one candidate per component count.
                 conditional_indices.append(int(indices[0]))
 
         self.component_path_ = _build_component_path(
@@ -504,14 +538,28 @@ class PiPLSSearchCV(
             conditional_indices=np.asarray(conditional_indices, dtype=np.intp),
             predictor_rank_policy=predictor_rank_policy,
             n_splits=self.n_splits_,
-            epv_parameters=epv_parameters,
+            rank_policy_description=rank_policy_description,
+            search_fit_id=search_fit_id,
+            local_refit_rank=local_refit_rank,
             predictor_rank_evidence=(
                 tuple(predictor_rank_evidence)
                 if predictor_rank_policy == "cv"
                 else None
             ),
         )
-        return self
+        return fold_predictors[-1]
+
+    @property
+    def rank_selection_(self) -> LocalRankPolicy | RankSearch:
+        """Return a clone of the evaluated rank configuration."""
+        check_is_fitted(self, attributes=["_rank_selection_"])
+        return cast(LocalRankPolicy | RankSearch, clone(self._rank_selection_, safe=False))
+
+    @property
+    def component_selection_(self) -> FixedComponents | MinimumCVMSE | BestScore:
+        """Return a clone of the evaluated component configuration."""
+        check_is_fitted(self, attributes=["_component_selection_"])
+        return cast(FixedComponents | MinimumCVMSE | BestScore, clone(self._component_selection_))
 
     @property
     def cv_splits_(self) -> tuple[CVSplit, ...]:
@@ -562,7 +610,7 @@ class PiPLSSearchCV(
         path = self.component_path_
         if n_components is not None:
             return path._selection_at_index(_component_index(path, n_components))
-        rule = self.component_selection_ if component_selection is None else component_selection
+        rule = self._component_selection_ if component_selection is None else component_selection
         if not isinstance(rule, (FixedComponents, MinimumCVMSE, BestScore)):
             raise ValueError(
                 "component_selection must be FixedComponents, MinimumCVMSE or BestScore."
@@ -604,19 +652,45 @@ class PiPLSSearchCV(
         selection must exactly match this search's evidence. The fitted regression
         step owns that selection, including in a pipeline. The search and its
         automatic best estimator are unchanged.
-        Refitting uses the template saved during search, not later constructor changes.
+        Refitting uses the template and policies saved during search, not later
+        constructor changes. A data-dependent local policy is resolved on the
+        supplied training partition and raised to the selected component count if needed;
+        the returned regression has integer dimensions.
+        Raw inputs must satisfy the same requirements as for fit(), before preprocessing.
         """
+        return self._fit_selected(X, y, selection=selection)
+
+    def _fit_selected(
+        self,
+        X: ArrayLike,
+        y: ArrayLike,
+        *,
+        selection: Selection | None,
+        fold: FoldPredictors | None = None,
+    ) -> Any:
         check_is_fitted(self, attributes=["selection_"])
         selected = self._validate_selection_compatibility(
             self.selection_ if selection is None else selection
         )
+        if fold is None:
+            _validate_search_data(X, y)
         template = self._estimator_template_
         param_prefix = _parameter_prefix(template)
-        n_components_key, _ = _parameter_keys(param_prefix)
-        estimator = _template_for_selection(template, selected).set_params(
-            **{n_components_key: selected.n_components}
-        )
-        _fit_estimator(estimator, X, y)
+        n_components_key, predictor_rank_key = _parameter_keys(param_prefix)
+        rank = selected.predictor_rank
+        if rank is None:
+            if fold is None:
+                _, _, prepared = _fold_predictor_limits(
+                    template=template, X=X, y=y, splits=(),
+                    rank_rule=clone(self._rank_selection_, safe=False), refit=True,
+                )
+                fold = prepared[-1]
+            assert fold.local_rank is not None
+            rank = max(selected.n_components, fold.local_rank)
+        estimator = clone(template).set_params(**{
+            n_components_key: selected.n_components, predictor_rank_key: rank,
+        })
+        _fit_estimator(estimator, X, y, fold=fold)
         _terminal_pipeline_estimator(estimator).selection_ = selected
         return estimator
 
@@ -628,6 +702,8 @@ class PiPLSSearchCV(
 
         if not isinstance(selection, Selection):
             raise TypeError("selection must be a Selection.")
+        if selection.search_fit_id != self.component_path_.search_fit_id:
+            raise ValueError("selection is not compatible with this fitted search (different fit).")
         candidates: CandidateValues = (
             "all" if selection.component_candidates is None else selection.component_candidates
         )
@@ -678,14 +754,16 @@ class PiPLSSearchCV(
             If the search has not been fitted.
         ValueError
             If ``n_components`` is not an integer or was not evaluated, or if
-            fit-local EPV was used (there is no integer-rank sweep).
+            a data-dependent local policy was used (there is no integer-rank sweep).
         """
 
         check_is_fitted(self, attributes=["cv_results_", "component_path_", "n_splits_"])
         path = self.component_path_
         selected = path._selection_at_index(_component_index(path, n_components))
-        if selected.epv_parameters is not None:
-            raise ValueError("Fit-local EPV evaluates a rank policy, not an integer rank profile.")
+        if selected.predictor_rank_policy == "local":
+            raise ValueError(
+                "A data-dependent local policy evaluates a rule, not an integer rank profile."
+            )
         rows = np.flatnonzero(
             cast(IntArray, self.cv_results_["n_components"]) == selected.n_components
         )
@@ -707,6 +785,7 @@ class PiPLSSearchCV(
             predictor_rank_policy=selected.predictor_rank_policy,
             n_splits=self.n_splits_,
             predictor_rank_evidence=selected.predictor_rank_evidence,
+            search_fit_id=selected.search_fit_id,
             split_predictor_ranks=_split_predictor_rank_matrix(
                 self.cv_results_, self.n_splits_
             )[indices],
@@ -729,14 +808,13 @@ class PiPLSSearchCV(
         return tags
 
     def _resolve_rules(
-        self, template: Any
-    ) -> tuple[FixedRank | EPVRank | CVRank, FixedComponents | MinimumCVMSE | BestScore]:
-        terminal = _terminal_pipeline_estimator(template)
+        self,
+    ) -> tuple[LocalRankPolicy | RankSearch, FixedComponents | MinimumCVMSE | BestScore]:
         rank_rule = self.rank_selection
         if rank_rule is None:
-            rank_rule = terminal._resolved_rank_rule()
-        if not isinstance(rank_rule, (FixedRank, EPVRank, CVRank)):
-            raise ValueError("rank_selection must be FixedRank, EPVRank or CVRank.")
+            rank_rule = EPVRank()
+        if not isinstance(rank_rule, RankSearch) and not callable(rank_rule):
+            raise ValueError("rank_selection must be a callable LocalRankPolicy or RankSearch.")
         component_rule = self.component_selection
         if component_rule is None:
             component_rule = MinimumCVMSE()
@@ -744,7 +822,8 @@ class PiPLSSearchCV(
             raise ValueError(
                 "component_selection must be FixedComponents, MinimumCVMSE or BestScore."
             )
-        rank_rule._validate()
+        if isinstance(rank_rule, (FixedRank, EPVRank, RankSearch)):
+            rank_rule._validate()
         component_rule._validate()
         if (
             isinstance(rank_rule, EPVRank)
@@ -783,20 +862,6 @@ def _validate_supported_estimator(estimator: Any) -> None:
         )
 
 
-def _template_for_selection(template: Any, selection: Selection) -> Any:
-    """Clone the template and restore the immutable selected rank configuration."""
-    result = clone(template)
-    prefix = _parameter_prefix(template)
-    separator = "__" if prefix else ""
-    if selection.epv_parameters is not None:
-        rule: FixedRank | EPVRank = EPVRank(*selection.epv_parameters)
-    else:
-        assert selection.predictor_rank is not None
-        rule = FixedRank(selection.predictor_rank)
-    result.set_params(**{f"{prefix}{separator}rank_selection": rule})
-    return result
-
-
 def _parameter_prefix(template: Any) -> str:
     """Return the unique supported Π-PLS parameter prefix."""
 
@@ -812,7 +877,7 @@ def _parameter_keys(prefix: str) -> tuple[str, str]:
     separator = "__" if prefix else ""
     return (
         f"{prefix}{separator}n_components",
-        f"{prefix}{separator}rank_selection",
+        f"{prefix}{separator}predictor_rank",
     )
 
 
@@ -822,15 +887,26 @@ def _fold_predictor_limits(
     X: ArrayLike,
     y: ArrayLike,
     splits: tuple[CVSplit, ...],
-    rank_rule: FixedRank | EPVRank | CVRank,
-) -> tuple[int, int, FoldDecompositions]:
-    """Verify fold and refit feasibility; retain eligible fold-local exact bases."""
+    rank_rule: LocalRankPolicy | RankSearch,
+    refit: bool,
+) -> tuple[int, int, tuple[FoldPredictors, ...]]:
+    """Verify feasibility and prepare reusable training-local predictor information."""
 
-    epv_rule = rank_rule if isinstance(rank_rule, EPVRank) else None
+    epv_rule = rank_rule if type(rank_rule) is EPVRank else None
+    local_policy = type(rank_rule) is not FixedRank and not isinstance(rank_rule, RankSearch)
+    if (
+        local_policy and epv_rule is None
+        and isinstance(template, Pipeline) and type(template) is not Pipeline
+    ):
+        raise ValueError(
+            "User-defined local rank policies require a standard sklearn Pipeline, "
+            "not a Pipeline subclass, to retain the training predictor spectrum."
+        )
+    prepare_pipeline = local_policy and type(template) is Pipeline
     candidate_rank_limit: int | None = None
-    if isinstance(rank_rule, FixedRank):
+    if type(rank_rule) is FixedRank:
         candidate_rank_limit = int(rank_rule.rank)
-    elif isinstance(rank_rule, CVRank):
+    elif isinstance(rank_rule, RankSearch):
         candidate_rank_limit = None if rank_rule.max_rank is None else int(rank_rule.max_rank)
         if not isinstance(rank_rule.candidates, str):
             maximum = max(int(rank) for rank in rank_rule.candidates)
@@ -839,8 +915,10 @@ def _fold_predictor_limits(
             )
     feature_counts: list[int] = []
     numerical_ranks: list[int] = []
-    retained: list[PredictorDecomposition | None] = []
+    retained: list[FoldPredictors] = []
     remaining_bytes = _MAX_RETAINED_BASIS_BYTES
+    y_shape = np.shape(y)
+    n_targets = 1 if len(y_shape) == 1 else int(y_shape[1])
     partitions = [train for train, _ in splits]
     partitions.append(np.arange(np.shape(y)[0], dtype=np.intp))
     for split_index, train in enumerate(partitions):
@@ -849,10 +927,11 @@ def _fold_predictor_limits(
         )
         X_train = _safe_indexing(X, train)
         y_train = _safe_indexing(y, train)
-        final_estimator, X_transformed = _prepare_fold_inputs(
+        final_estimator, X_transformed, preprocessing_steps = _prepare_fold_inputs(
             template=template,
             X=X_train,
             y=y_train,
+            prepare_pipeline=prepare_pipeline,
         )
         transformed_shape = np.shape(X_transformed)
         if len(transformed_shape) != 2:
@@ -869,40 +948,62 @@ def _fold_predictor_limits(
                 f"{partition_name}."
             )
 
-        requested_rank = (
-            algebraic_limit
-            if epv_rule is None
-            else _epv_rank_limit(
-                epv_rule, n_samples=int(n_samples), n_features=int(n_features)
-            )
-        )
         decomposition = _verified_predictor_decomposition(
-            final_estimator, X_transformed, predictor_rank=requested_rank
+            final_estimator, X_transformed, predictor_rank=algebraic_limit
         )
-        basis, numerical_rank, tolerance = decomposition
-        verified_rank = min(requested_rank, numerical_rank)
+        basis, numerical_rank, _, singular_values = decomposition
+        local_rank: int | None = None
+        verified_rank = min(algebraic_limit, numerical_rank)
         if verified_rank < 1:
             raise ValueError(
                 "No positive predictor rank is numerically feasible after "
                 f"preprocessing in {partition_name}."
             )
+        if not isinstance(rank_rule, RankSearch):
+            local_rank = _as_positive_int(
+                rank_rule(PredictorInfo(
+                    int(n_samples), int(n_features), singular_values, numerical_rank,
+                )),
+                name=f"rank_selection result in {partition_name}",
+            )
+            if local_policy:
+                if local_rank > verified_rank:
+                    raise ValueError(
+                        f"rank_selection result in {partition_name} must lie in "
+                        f"[1, {verified_rank}]; got {local_rank}."
+                    )
         numerical_ranks.append(verified_rank)
-        if split_index == len(splits):
-            continue  # The refit is a new fit, not part of the candidate cache.
-        # Reuse bases only for exact PiPLSRegression instances.
+        is_refit = split_index == len(splits)
+        # Local-policy candidates share the fitted preprocessing used for feasibility.
+        # Custom Pipeline subclasses retain their native fit path.
+        prepared = preprocessing_steps if not is_refit or refit else None
         keep = (
             verified_rank if candidate_rank_limit is None
             else min(verified_rank, candidate_rank_limit)
         )
+        if local_policy:
+            assert local_rank is not None
+            keep = max(local_rank, min(n_targets, verified_rank))
         retained_basis = basis[:, :keep]
-        if type(template) is PiPLSRegression and retained_basis.nbytes <= remaining_bytes:
-            # Copy only the useful columns, not the backing full SVD array.
+        reusable: PredictorDecomposition | None = None
+        can_reuse_basis = type(template) is PiPLSRegression or (
+            prepared is not None and type(final_estimator) is PiPLSRegression
+        )
+        if (not is_refit or refit) and can_reuse_basis and retained_basis.nbytes <= remaining_bytes:
             retained_basis = retained_basis.copy(order="F")
             retained_basis.flags.writeable = False
-            retained.append((retained_basis, numerical_rank, tolerance))
+            reusable = decomposition._replace(basis=retained_basis)
             remaining_bytes -= retained_basis.nbytes
-        else:
-            retained.append(None)
+        # A subclass owns its fit; verify EPV-relevant feasibility if it prepares again.
+        local_feasibility = (
+            (int(n_samples), int(n_features), numerical_rank)
+            if epv_rule is not None and isinstance(template, Pipeline)
+            and type(template) is not Pipeline else None
+        )
+        retained.append(FoldPredictors(
+            reusable, local_rank, prepared, X_transformed if prepared is not None else None,
+            local_feasibility,
+        ))
         del decomposition, basis, retained_basis
     return min(feature_counts), min(numerical_ranks), tuple(retained)
 
@@ -912,22 +1013,30 @@ def _prepare_fold_inputs(
     template: Any,
     X: ArrayLike,
     y: ArrayLike,
-) -> tuple[PiPLSRegression, Any]:
-    """Fit fold-local preprocessing and return its final Π-PLS template and X."""
+    prepare_pipeline: bool,
+) -> tuple[PiPLSRegression, Any, tuple[tuple[str, Any], ...] | None]:
+    """Fit training-local preprocessing and optionally retain its fitted steps."""
 
     if isinstance(template, PiPLSRegression):
-        return clone(template), X
+        return clone(template), X, None
 
     assert isinstance(template, Pipeline)
     final_estimator = cast(PiPLSRegression, clone(template.steps[-1][1]))
     if len(template.steps) == 1:
-        return final_estimator, X
-    preprocessor = clone(template[:-1])
-    X_transformed = preprocessor.fit_transform(X, y)
-    return final_estimator, X_transformed
+        return final_estimator, X, None
+    if prepare_pipeline:
+        # A passthrough terminal preserves native validation and intermediate caching.
+        preprocessor = clone(template)
+        preprocessor.steps = [*preprocessor.steps[:-1], (template.steps[-1][0], "passthrough")]
+        X_transformed = preprocessor.fit_transform(X, y)
+        return final_estimator, X_transformed, tuple(preprocessor.steps[:-1])
+    X_transformed = clone(template[:-1]).fit_transform(X, y)
+    return final_estimator, X_transformed, None
 
 
-def _fit_estimator(estimator: Any, X: ArrayLike, y: ArrayLike) -> None:
+def _fit_estimator(
+    estimator: Any, X: ArrayLike, y: ArrayLike, *, fold: FoldPredictors | None = None
+) -> None:
     """Fit a candidate, suppressing only the rank-support warning."""
 
     _fit_with_ignored_warnings(
@@ -935,6 +1044,7 @@ def _fit_estimator(estimator: Any, X: ArrayLike, y: ArrayLike) -> None:
         X,
         y,
         ignored_warning_categories=_CONTROLLED_FIT_WARNING_CATEGORIES,
+        fold=fold,
     )
 
 
@@ -979,7 +1089,8 @@ def _build_cv_results(
     *,
     cache: CandidateCache,
     evaluated_pairs: tuple[Candidate, ...],
-    epv_parameters: EPVParameters | None = None,
+    rank_policy_description: str | None = None,
+    local_refit_rank: int | None = None,
 ) -> dict[str, Any]:
     n_components = np.asarray([pair[0] for pair in evaluated_pairs], dtype=np.intp)
     configured_ranks = [pair[1] for pair in evaluated_pairs]
@@ -996,12 +1107,18 @@ def _build_cv_results(
     split_predictor_ranks = np.vstack(
         [cache[pair].split_predictor_ranks for pair in evaluated_pairs]
     )
-    epv_configurations = np.empty(len(evaluated_pairs), dtype=object)
-    epv_configurations.fill(epv_parameters)
+    descriptions = np.full(len(evaluated_pairs), rank_policy_description, dtype=object)
+    refit_ranks = np.asarray(
+        [
+            max(h, local_refit_rank) if rank is None and local_refit_rank is not None else rank
+            for h, rank in evaluated_pairs
+        ], dtype=np.intp
+    )
     results: dict[str, Any] = {
         "n_components": n_components,
         "predictor_rank": predictor_rank,
-        "epv_parameters": epv_configurations,
+        "rank_policy_description": descriptions,
+        "refit_predictor_rank": refit_ranks,
         "mean_test_score": mean_scores,
         "std_test_score": np.std(split_scores, axis=1),
         "mean_fit_time": np.mean(split_fit_times, axis=1),
@@ -1041,7 +1158,9 @@ def _build_component_path(
     predictor_rank_policy: PredictorRankPolicy,
     n_splits: int,
     predictor_rank_evidence: tuple[PredictorRankEvidence, ...] | None,
-    epv_parameters: EPVParameters | None = None,
+    rank_policy_description: str | None = None,
+    search_fit_id: str | None = None,
+    local_refit_rank: int | None = None,
 ) -> ComponentPath:
     """Return one conditionally selected predictor-rank result per paired-mode count."""
 
@@ -1061,7 +1180,9 @@ def _build_component_path(
         n_splits=n_splits,
         predictor_rank_evidence=predictor_rank_evidence,
         split_predictor_ranks=_split_predictor_rank_matrix(results, n_splits)[conditional_indices],
-        epv_parameters=epv_parameters,
+        rank_policy_description=rank_policy_description,
+        search_fit_id=search_fit_id,
+        local_refit_rank=local_refit_rank,
     )
 
 

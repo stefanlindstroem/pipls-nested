@@ -1,8 +1,8 @@
 # Mathematical contract
 
 This file is the concise normative mathematical contract for implementation. Source code and
-tests must be kept consistent with it. Read `docs/maintainers/theory.md` for the fuller derivation,
-interpretation, limiting cases, rank roles, and theory-to-implementation consequences.
+tests must be kept consistent with it. See the [public theory overview](../theory.md) for the derivation and
+[theory reference](theory.md) for additional interpretation and limiting cases.
 
 ## Core notation
 
@@ -37,7 +37,7 @@ Admissibility requires
 \begin{equation}
 1\le h\le\min(r_\Pi,q),
 \qquad
-r_\Pi\le\min(n,p).
+r_\Pi\le\min(n-1,p).
 \end{equation}
 
 ## Terminology and orientation
@@ -249,7 +249,7 @@ r_{\Pi,\mathrm{hard}}
 \right].
 \end{equation}
 
-With `max_rank=None`, automatic search uses this complete hard-feasible domain. For an
+With `max_rank=None`, `RankSearch()` uses this complete hard-feasible domain by default. For an
 explicit integer $r_{\mathrm{user}}$, the effective search ceiling is
 
 \begin{equation}
@@ -262,6 +262,9 @@ Otherwise $r_{\Pi,\mathrm{max}}=r_{\Pi,\mathrm{hard}}$.
 
 The default `EPVRank` policy resolves predictor rank independently in each fitting partition,
 using the sample count and verified numerical rank of that partition, with an optional user cap.
-See the [rank formula](../api/regression.md). The common minimum limits component feasibility only.
-`CVRank` instead evaluates integer-rank candidates over the admissible triangular surface, and
+See the [rank formula](../path_selection.md#epv-policy). For data-dependent local policies,
+$r_\Pi^{(j)}(h)=\max(h,r_{\Pi,0}^{(j)})$, where $r_{\Pi,0}^{(j)}$ is the valid local
+policy result. The component ceiling is $\min(q,r_{\Pi,\mathrm{hard}})$; the local
+heuristic cap constrains only the baseline.
+`RankSearch` instead evaluates integer-rank candidates over the admissible triangular surface, and
 `FixedRank` prescribes a single integer rank. EPV does not cap integer-rank optimization.

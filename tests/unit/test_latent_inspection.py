@@ -17,7 +17,6 @@ from pipls.inspection import (
     latent_structure,
     observation_diagnostics,
 )
-from pipls.selection import FixedRank
 
 ModelKind = Literal["pls", "pipls"]
 
@@ -42,7 +41,7 @@ def _fitted_model(kind: ModelKind) -> tuple[Any, np.ndarray]:
     else:
         model = PiPLSRegression(
             n_components=3,
-            rank_selection=FixedRank(5),
+            predictor_rank=5,
             scale_x=True,
             scale_y=True,
         ).fit(X, Y)
@@ -52,7 +51,7 @@ def _fitted_model(kind: ModelKind) -> tuple[Any, np.ndarray]:
 def _unfitted_model(kind: ModelKind) -> Any:
     if kind == "pls":
         return PLSRegression(n_components=2)
-    return PiPLSRegression(n_components=2, rank_selection=FixedRank(3))
+    return PiPLSRegression(n_components=2, predictor_rank=3)
 
 
 @pytest.mark.parametrize("kind", ["pls", "pipls"])
@@ -123,7 +122,7 @@ def test_latent_structure_supports_one_response(kind: ModelKind) -> None:
     else:
         model = PiPLSRegression(
             n_components=1,
-            rank_selection=FixedRank(3),
+            predictor_rank=3,
         ).fit(X, y)
 
     structure = latent_structure(model)

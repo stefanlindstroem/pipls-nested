@@ -69,7 +69,7 @@ Grouped and temporal validation require application-specific sampling semantics 
   selection within each outer training partition. Factors use TI-positive orientation.
 - `05_sugarcane_real_data.py`: fit-local EPV(5), automatic minimum-CV-MSE component
   selection, selection-conditioned CV, and wavelength-aware interpretation.
-- `06_tobacco_real_data.py`: adaptive `CVRank` with full predictor SVD and separate 20%
+- `06_tobacco_real_data.py`: adaptive `RankSearch` with full predictor SVD and separate 20%
   rank and component tolerances, with selection-conditioned CV diagnostics. The full-data search supplies the rank and component threshold
   figures, spectral interpretation, response pagination and observation diagnostics.
 

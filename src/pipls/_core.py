@@ -8,14 +8,22 @@ cross-validation, or preprocessing policy.
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Literal, cast
+from typing import Literal, NamedTuple, cast
 
 import numpy as np
 from numpy.typing import ArrayLike, NDArray
 
 FloatArray = NDArray[np.float64]
-PredictorDecomposition = tuple[FloatArray, int, float]
 ResponseSubspace = Literal["cross_covariance", "least_squares"]
+
+
+class PredictorDecomposition(NamedTuple):
+    """Exact predictor basis and full-spectrum rank evidence."""
+
+    basis: FloatArray
+    numerical_rank: int
+    tolerance: float
+    singular_values: FloatArray
 
 
 class _PredictorRankInfeasibleError(ValueError):
@@ -173,11 +181,12 @@ def fit_pipls_core(
             f"got n_components={h}, predictor_rank={r_pi}, n_targets={n_targets}."
         )
 
-    Pi, numerical_rank, rank_tolerance = (
+    decomposition = (
         _decompose_predictors(X_array, predictor_rank=r_pi)
         if predictor_decomposition is None
         else predictor_decomposition
     )
+    Pi, numerical_rank, rank_tolerance, _ = decomposition
     if r_pi > numerical_rank:
         raise _PredictorRankInfeasibleError(
             requested_rank=r_pi,
@@ -188,7 +197,7 @@ def fit_pipls_core(
     return _fit_from_predictor_basis(
         X_array,
         Y_array,
-        decomposition=(Pi[:, :r_pi], numerical_rank, rank_tolerance),
+        decomposition=decomposition._replace(basis=Pi[:, :r_pi]),
         n_components=h,
         response_subspace=resolved_response_subspace,
     )
@@ -203,7 +212,7 @@ def _fit_from_predictor_basis(
     response_subspace: ResponseSubspace,
 ) -> PiPLSCoreResult:
     """Complete the numerical construction with an already verified predictor basis."""
-    Pi, numerical_rank, rank_tolerance = decomposition
+    Pi, numerical_rank, rank_tolerance, _ = decomposition
     h = n_components
     Z = X_array @ Pi
 
@@ -270,10 +279,11 @@ def _decompose_predictors(
         x_singular_values,
     )
     numerical_rank = int(np.count_nonzero(x_singular_values > rank_tolerance))
-    return (
+    return PredictorDecomposition(
         np.asarray(x_vt[:r_pi, :].T, dtype=np.float64),
         numerical_rank,
         rank_tolerance,
+        np.asarray(x_singular_values, dtype=np.float64),
     )
 
 

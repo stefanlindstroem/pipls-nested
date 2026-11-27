@@ -7,7 +7,7 @@ Accepted. Revised to remove exhaustive direct-construction validation from retur
 ## Context
 
 The fixed-estimator and search layers return frozen records such as `PiPLSDecomposition`,
-`PiPLSSelection`, `PiPLSPredictorRankProfile`, `PiPLSComponentPath`, and `PiPLSOOFReport`.
+`Selection`, `PredictorRankProfile`, `ComponentPath`, and `OOFReport`.
 These are returned-first interfaces: their semantic contents are produced by fitted estimators,
 search logic, and OOF computation rather than supplied independently by users.
 

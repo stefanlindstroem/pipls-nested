@@ -23,7 +23,7 @@ from pipls.datasets import (
     load_tobacco,
     make_synthetic_data,
 )
-from pipls.selection import CVRank
+from pipls.selection import RankSearch
 
 RESULTS_DIR = Path(__file__).resolve().parent / "results" / "pls_path_comparison"
 
@@ -74,8 +74,10 @@ def run_dataset(dataset: str) -> PLSFamilyPathEvaluation:
     search_method, n_jobs = comparison_search_settings(dataset)
     searches = {
         response_subspace: PiPLSSearchCV(
-            estimator=PiPLSRegression(n_components=1, response_subspace=response_subspace),
-            rank_selection=CVRank(search_method=search_method),
+            estimator=PiPLSRegression(
+                n_components=1, predictor_rank=1, response_subspace=response_subspace,
+            ),
+            rank_selection=RankSearch(search_method=search_method),
             refit=False,
             n_jobs=n_jobs,
         )

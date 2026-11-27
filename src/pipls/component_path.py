@@ -25,9 +25,8 @@ __all__ = [
 FloatArray = NDArray[np.float64]
 IntArray = NDArray[np.intp]
 RankArray = IntArray | NDArray[np.object_]
-EPVParameters = tuple[float, int | None]
 SelectionRule = Literal["best_score", "minimum_cv_mse"]
-PredictorRankPolicy = Literal["cv", "fixed", "epv"]
+PredictorRankPolicy = Literal["cv", "fixed", "local"]
 
 
 def _cv_mse_tolerance_threshold(
@@ -99,8 +98,8 @@ class Selection:
     n_components : int
         Evaluated number of paired latent modes.
     predictor_rank : int or None
-        Configured integer rank, or None for a fit-local EPV candidate.
-    predictor_rank_policy : {"cv", "fixed", "epv"}
+        Configured integer rank, or None for a fit-local data-dependent policy candidate.
+    predictor_rank_policy : {"cv", "fixed", "local"}
         Interpretation of the predictor-rank specification used by the path.
     mean_test_score : float
         Mean configured test score for the selected candidate.
@@ -128,9 +127,14 @@ class Selection:
         Conditional predictor-rank reference and resolved tolerance provenance.
     split_predictor_ranks : tuple of int or None
         Realized integer ranks in the materialized validation-split order.
-    epv_parameters : tuple of (float, int or None) or None
-        Immutable (samples_per_rank, max_rank) configuration for a
-        fit-local EPV candidate, otherwise None.
+    rank_policy_description : str or None
+        Descriptive snapshot of a data-dependent local policy, not executable configuration.
+    search_fit_id : str or None
+        Identifier shared by evidence from one search fit.
+    local_refit_rank : int or None
+        Unadjusted local policy rank on the full search input, even without refit.
+    refit_predictor_rank : int or None
+        Integer rank for the full search input, at least the selected component count.
     """
 
     n_components: int
@@ -146,9 +150,18 @@ class Selection:
     absolute_tolerance: float | None = None
     predictor_rank_evidence: PredictorRankEvidence | None = None
     split_predictor_ranks: tuple[int, ...] | None = None
-    epv_parameters: EPVParameters | None = None
+    rank_policy_description: str | None = None
+    search_fit_id: str | None = None
+    local_refit_rank: int | None = None
 
     component_candidates: tuple[int, ...] | None = None
+
+    @property
+    def refit_predictor_rank(self) -> int | None:
+        """Return the rank resolved for the original full search input."""
+        if self.predictor_rank is not None or self.local_refit_rank is None:
+            return self.predictor_rank
+        return max(self.n_components, self.local_refit_rank)
 
     @property
     def cv_mse_threshold(self) -> float | None:
@@ -207,7 +220,7 @@ class PredictorRankProfile:
         Mean response-standardized validation MSE for each evaluated rank.
     std_cv_mse : ndarray of shape (n_evaluated_ranks,)
         Population SD of response-standardized MSE across validation folds.
-    predictor_rank_policy : {"cv", "fixed", "epv"}
+    predictor_rank_policy : {"cv", "fixed"}
         Predictor-rank policy shared by every evaluated candidate.
     n_splits : int
         Number of cross-validation splits.
@@ -219,6 +232,8 @@ class PredictorRankProfile:
         Predictor-rank tolerance provenance for CV rank policies.
     split_predictor_ranks : ndarray or None
         Row-by-split realized integer predictor ranks.
+    search_fit_id : str or None
+        Identifier shared by evidence from one search fit.
     """
 
     n_components: int
@@ -230,6 +245,7 @@ class PredictorRankProfile:
     n_splits: int
     predictor_rank_evidence: PredictorRankEvidence | None = None
     split_predictor_ranks: IntArray | None = None
+    search_fit_id: str | None = None
 
     def __post_init__(self) -> None:
         """Store defensive read-only copies of aligned numerical arrays."""
@@ -305,6 +321,7 @@ class PredictorRankProfile:
             n_splits=self.n_splits,
             predictor_rank_evidence=evidence,
             split_predictor_ranks=_split_ranks_at_index(self.split_predictor_ranks, index),
+            search_fit_id=self.search_fit_id,
         )
 
     def __reduce__(self) -> tuple[type[PredictorRankProfile], tuple[object, ...]]:
@@ -322,6 +339,7 @@ class PredictorRankProfile:
                 self.n_splits,
                 self.predictor_rank_evidence,
                 self.split_predictor_ranks,
+                self.search_fit_id,
             ),
         )
 
@@ -339,8 +357,8 @@ class ComponentPath:
         Evaluated paired-mode counts in strictly ascending order.
     predictor_rank : ndarray of shape (n_component_values,)
         Configured integer rank for each paired-mode count, or None entries
-        for fit-local EPV. Realized ranks are in ``split_predictor_ranks``.
-    predictor_rank_policy : {"cv", "fixed", "epv"}
+        for a data-dependent local policy. Realized ranks are in ``split_predictor_ranks``.
+    predictor_rank_policy : {"cv", "fixed", "local"}
         Predictor-rank policy shared by every path row.
     mean_test_score : ndarray of shape (n_component_values,)
         Mean configured test score for each selected candidate.
@@ -354,9 +372,12 @@ class ComponentPath:
         Row-aligned predictor-rank tolerance provenance for CV rank policies.
     split_predictor_ranks : ndarray or None
         Row-by-split realized integer predictor ranks.
-    epv_parameters : tuple of (float, int or None) or None
-        Immutable (samples_per_rank, max_rank) configuration for
-        fit-local EPV, otherwise None.
+    rank_policy_description : str or None
+        Descriptive snapshot of a data-dependent local policy.
+    search_fit_id : str or None
+        Identifier shared by evidence from one search fit.
+    local_refit_rank : int or None
+        Unadjusted full-input rank returned by a data-dependent local policy.
     """
 
     n_components: IntArray
@@ -368,7 +389,9 @@ class ComponentPath:
     n_splits: int
     predictor_rank_evidence: tuple[PredictorRankEvidence, ...] | None = None
     split_predictor_ranks: IntArray | None = None
-    epv_parameters: EPVParameters | None = None
+    rank_policy_description: str | None = None
+    search_fit_id: str | None = None
+    local_refit_rank: int | None = None
 
     def __post_init__(self) -> None:
         """Store defensive read-only copies of path arrays and evidence."""
@@ -379,17 +402,18 @@ class ComponentPath:
             _read_only_int_array(self.n_components, name="n_components"),
         )
         ranks: RankArray
-        if self.epv_parameters is None:
+        if self.predictor_rank_policy != "local":
             ranks = _read_only_int_array(self.predictor_rank, name="predictor_rank")
         else:
             ranks = np.array(self.predictor_rank, dtype=object, copy=True)
             if (
-                self.predictor_rank_policy != "epv"
+                self.rank_policy_description is None
+                or self.local_refit_rank is None
                 or ranks.shape != self.n_components.shape
                 or any(rank is not None for rank in ranks)
                 or self.split_predictor_ranks is None
             ):
-                raise ValueError("Fit-local EPV paths require None ranks and split rank evidence.")
+                raise ValueError("Local-policy paths need None ranks and complete rank evidence.")
             ranks.setflags(write=False)
         object.__setattr__(self, "predictor_rank", ranks)
         object.__setattr__(
@@ -435,7 +459,9 @@ class ComponentPath:
                 self.n_splits,
                 self.predictor_rank_evidence,
                 self.split_predictor_ranks,
-                self.epv_parameters,
+                self.rank_policy_description,
+                self.search_fit_id,
+                self.local_refit_rank,
             ),
         )
 
@@ -445,7 +471,7 @@ class ComponentPath:
         return Selection(
             n_components=int(self.n_components[index]),
             predictor_rank=(
-                int(self.predictor_rank[index]) if self.epv_parameters is None else None
+                int(self.predictor_rank[index]) if self.predictor_rank_policy != "local" else None
             ),
             predictor_rank_policy=self.predictor_rank_policy,
             mean_test_score=float(self.mean_test_score[index]),
@@ -453,7 +479,9 @@ class ComponentPath:
             std_cv_mse=float(self.std_cv_mse[index]),
             n_splits=self.n_splits,
             split_predictor_ranks=_split_ranks_at_index(self.split_predictor_ranks, index),
-            epv_parameters=self.epv_parameters,
+            rank_policy_description=self.rank_policy_description,
+            search_fit_id=self.search_fit_id,
+            local_refit_rank=self.local_refit_rank,
             predictor_rank_evidence=(
                 None
                 if self.predictor_rank_evidence is None

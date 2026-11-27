@@ -4,14 +4,13 @@ import numpy as np
 
 from pipls import PiPLSRegression
 from pipls.inspection import pipls_display_factors
-from pipls.selection import FixedRank
 
 
 def test_display_sign_canonicalization_preserves_fitted_regression_map() -> None:
     rng = np.random.default_rng(1204)
     X = rng.normal(size=(24, 6))
     Y = rng.normal(size=(24, 3))
-    model = PiPLSRegression(n_components=2, rank_selection=FixedRank(3)).fit(X, Y)
+    model = PiPLSRegression(n_components=2, predictor_rank=3).fit(X, Y)
     decomposition = model.decomposition_
     predictor_before = decomposition.predictor_directions.copy()
     response_before = decomposition.response_directions.copy()
@@ -55,7 +54,7 @@ def test_balanced_biplot_preserves_selected_score_loading_reconstruction() -> No
     Y = X[:, :4] @ rng.normal(size=(4, 3)) + 0.05 * rng.normal(size=(48, 3))
     model = PiPLSRegression(
         n_components=3,
-        rank_selection=FixedRank(6),
+        predictor_rank=6,
     ).fit(X, Y)
     structure = latent_structure(model)
 

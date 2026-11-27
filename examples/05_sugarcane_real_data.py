@@ -34,7 +34,7 @@ def main() -> None:
     wavelengths = np.asarray(data.feature_names, dtype=np.float64)
     response_names = list(data.target_names)
 
-    # Resolve predictor rank per fit using EPV with five samples per rank.
+    # Resolve predictor rank per search partition using EPV with five samples per rank.
     search = PiPLSSearchCV(
         rank_selection=EPVRank(samples_per_rank=5.0),
         cv=CV,
@@ -42,7 +42,7 @@ def main() -> None:
     path = search.component_path_
     selection = search.selection_
 
-    # Reuse search splits for inexpensive, selection-conditioned CV diagnostics.
+    # Reuse search splits for selection-conditioned CV at fixed dimensions.
     model = search.best_estimator_
     results = cross_validate(
         model, X, Y, cv=search.cv_splits_, n_jobs=search.n_jobs,
@@ -93,14 +93,14 @@ def main() -> None:
     )
 
     print(f"X shape: {X.shape}; Y shape: {Y.shape}")
-    print(f"Selection-conditioned CV-MSE: {conditional.mean_fold_mse:.3f}")
+    print(f"Selection-conditioned CV-MSE: {conditional.mean_fold_mse:.3f} (fixed dimensions)")
     print(
         "Selected Π-PLS: "
         f"n_components={model.n_components}, predictor_rank={model.predictor_rank_}"
     )
     print(
-        "EPV predictor ranks: "
-        f"CV={selection.split_predictor_ranks}, refit={model.predictor_rank_} "
+        "Inner-search EPV predictor ranks: "
+        f"splits={selection.split_predictor_ranks}, full-input={model.predictor_rank_} "
         "(samples_per_rank=5.0)"
     )
     print(f"Wrote PDF figures to {ANALYSIS_DIR}")

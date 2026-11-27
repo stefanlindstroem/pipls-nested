@@ -6,14 +6,13 @@ Accepted and implemented. The constructor tolerance controls, immutable optimize
 conditioned-path selection rules, and adaptive tolerance-boundary refinement are current. Decision
 0154 owns the explicit EPV policy and full-domain automatic-search contract.
 
-[Decision 0166](0166-compositional-selection-and-nested-validation.md) records the accepted target
-for the pending selection and validation migration. N05 supersedes its old rank and component configuration interfaces; remaining contracts
-continue to apply until the corresponding migration patch changes them.
+[Decision 0166](0166-compositional-selection-and-nested-validation.md) defines current policy
+configuration and selection/refitting interfaces. This decision retains the tolerance contract.
 
 ## Context
 
-`PiPLSSearchCV` makes two model-complexity choices at different levels. For each evaluated component
-count $h$, it first chooses a retained predictor rank $r_{\pi}$. It then builds `component_path_`
+`PiPLSSearchCV` with `RankSearch` makes two model-complexity choices at different levels. For each evaluated component
+count $h$, it first chooses a retained predictor rank $r_\Pi$. It then builds `component_path_`
 from those conditional choices and selects a component count from that path.
 
 The second choice already has public relative and absolute CV-MSE tolerances through Decision 0146.
@@ -24,8 +23,7 @@ user-controlled tradeoff between predictor-subspace dimension and observed valid
 
 The two choices therefore need separate tolerance controls. Predictor-rank tolerances belong to
 search construction because they determine every row of `component_path_`. Component-count
-tolerances remain post-fit arguments to `select()` and `fit_selected()` because they act on the completed
-path.
+tolerances belong to `MinimumCVMSE` and act on the completed path.
 
 ## Decision
 
@@ -34,9 +32,9 @@ path.
 The selection procedure is explicitly hierarchical:
 
 1. evaluate predictor-rank candidates independently for every component count $h$;
-2. select one tolerance-qualified retained rank $r_{\pi}$ at each $h$;
+2. select one tolerance-qualified retained rank $r_\Pi$ at each $h$;
 3. construct `component_path_` from those conditionally retained candidates;
-4. select `n_components` from that conditioned path by `best_score`, `minimum_cv_mse`, or manual
+4. select `n_components` from that conditioned path by `BestScore`, `MinimumCVMSE`, or prescribed
    component-count lookup.
 
 Predictor-rank tolerance does not select a component count, and component-count tolerance does not
@@ -118,29 +116,12 @@ scorers retain their own units and meaning.
 
 ### Add separate constructor parameters
 
-`PiPLSSearchCV` gains keyword-only constructor parameters:
-
-```python
-PiPLSSearchCV(
-    predictor_rank_relative_tolerance=None,
-    predictor_rank_absolute_tolerance=np.inf,
-)
-```
-
-`predictor_rank_relative_tolerance=None` resolves to
-`sqrt(np.finfo(np.float64).eps)`. A supplied value must be a finite nonnegative real number.
-`predictor_rank_absolute_tolerance` must be a nonnegative real number or positive infinity; positive
-infinity disables the absolute cap. Booleans, NaN, negative values, and negative infinity are
-invalid.
-
-The arguments are not added to `PiPLSRegression`, `select()`, or `fit_selected()`. They determine the fitted
-search evidence and therefore participate in scikit-learn cloning, `get_params()`, `set_params()`,
-repr, and pickle behavior.
-
-Nondefault predictor-rank tolerances are rejected when `predictor_rank_values="epv"` or a
-one-element fixed rank sequence makes predictor-rank optimization inapplicable. Defaults remain
-accepted for those policies and produce no tolerance provenance. `predictor_rank_values=None` and
-multi-rank explicit sequences use the optimized policy and apply the tolerances.
+`RankSearch` owns `relative_tolerance` and `absolute_tolerance`. Relative `None` resolves to
+`sqrt(np.finfo(np.float64).eps)`; absolute positive infinity disables that cap. Relative
+values must be finite and nonnegative; absolute values must be nonnegative (including positive
+infinity). Booleans, NaN, negative values and negative infinity are invalid. These parameters
+participate in cloning and nested parameter management. Local policies expose no search
+rank-tolerance controls or rank-optimization evidence.
 
 ### Refine adaptive coverage at the parsimony boundary
 
@@ -169,20 +150,20 @@ actually evaluated and are not rewritten by tolerance selection.
 
 ### Make predictor-rank provenance public and immutable
 
-Add public `PiPLSPredictorRankEvidence` in `pipls.component_path`. It is not added to the narrow
+Add public `PredictorRankEvidence` in `pipls.component_path`. It is not added to the narrow
 package-level `pipls` namespace. The immutable record contains:
 
 ```python
 reference_predictor_rank
 reference_mean_test_score
-reference_cv_mse_mean
-reference_cv_mse_std
+reference_mean_cv_mse
+reference_std_cv_mse
 relative_tolerance
 absolute_tolerance
 ```
 
 and derives `score_threshold`. The selected candidate values remain on the containing
-`PiPLSSelection`, path row, or profile and are not duplicated in the evidence record.
+`Selection`, path row, or profile and are not duplicated in the evidence record.
 
 Expose the record through:
 
@@ -192,12 +173,12 @@ profile.predictor_rank_evidence
 path.predictor_rank_evidence
 ```
 
-For an optimized `PiPLSComponentPath`, `predictor_rank_evidence` is an immutable sequence aligned
-one-for-one with path rows. For fixed and EPV policies it is `None`. Every optimized path row,
+For an optimized `ComponentPath`, `predictor_rank_evidence` is an immutable sequence aligned
+one-for-one with path rows. For local policies it is `None`. Every optimized path row,
 including a row used as the component-count `reference_minimum`, retains its own predictor-rank
 evidence.
 
-`PiPLSPredictorRankProfile` additionally exposes:
+`PredictorRankProfile` additionally exposes:
 
 ```python
 profile.reference_selection
@@ -208,22 +189,22 @@ profile.selection
 and contains no nested predictor-rank evidence. `selection` is the smallest evaluated rank satisfying
 the public tolerances and carries `predictor_rank_evidence`.
 
-All new records and fields follow the existing direct-construction, defensive-copy, read-only,
-validation, equality, and pickle-revalidation contracts.
+Records follow the producer-owned semantic invariants and defensive read-only array storage
+contract in [0093](0093-public-result-invariants.md).
 
 ### Define named component-count selection on the conditioned path
 
 After predictor-rank tolerance selection, `component_path_` is the sole path used by component-count
 rules:
 
-- `best_score` returns the maximum configured-score row on the conditioned component path, with
+- `BestScore` returns the maximum configured-score row on the conditioned component path, with
   deterministic smaller-component and smaller-rank ordering for exact numerical ties;
-- `minimum_cv_mse` applies Decision 0146 to the conditioned component path;
+- `MinimumCVMSE` applies Decision 0146 to the conditioned component path;
 - manual `n_components` lookup returns the conditioned row stored at that count.
 
 A global candidate in `cv_results_` can have a better score than the retained rank at its component
 count when a nonzero predictor-rank tolerance favors a smaller rank. Such an unretained candidate is
-not eligible for a named component-count rule. This change preserves the meaning of hierarchical
+not eligible for a component-count rule. This change preserves the meaning of hierarchical
 selection and must be explicit in user documentation.
 
 The two relative tolerances are independent. With the default scorer, applying 10% predictor-rank

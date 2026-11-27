@@ -31,7 +31,7 @@ from matplotlib.figure import Figure  # noqa: E402
 
 from pipls import PiPLSRegression, PiPLSSearchCV  # noqa: E402
 from pipls.datasets import PiPLSDataset, load_pulp, load_tobacco  # noqa: E402
-from pipls.selection import CVRank  # noqa: E402
+from pipls.selection import RankSearch  # noqa: E402
 
 DEFAULT_OUTPUT_DIR = REPOSITORY_ROOT / "docs" / "assets" / "generated" / "home"
 CASES = ("pulp", "tobacco")
@@ -73,8 +73,10 @@ def _load_case(case: str) -> PiPLSDataset:
 def _evaluate_case(case: str, data: PiPLSDataset) -> PLSFamilyPathEvaluation:
     search_method, n_jobs = comparison_search_settings(case)
     search = PiPLSSearchCV(
-        estimator=PiPLSRegression(n_components=1, response_subspace="cross_covariance"),
-        rank_selection=CVRank(search_method=search_method),
+        estimator=PiPLSRegression(
+            n_components=1, predictor_rank=1, response_subspace="cross_covariance",
+        ),
+        rank_selection=RankSearch(search_method=search_method),
         refit=False,
         n_jobs=n_jobs,
     )

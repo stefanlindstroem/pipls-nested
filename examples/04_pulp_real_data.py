@@ -28,7 +28,7 @@ from pipls.inspection import (
     prediction_diagnostics,
 )
 from pipls.metrics import neg_response_standardized_mse
-from pipls.selection import CVRank, FixedComponents
+from pipls.selection import FixedComponents, RankSearch
 from pipls.validation import OOFReport
 
 # The documentation renderer can override only the output location and format.
@@ -50,7 +50,7 @@ response_names = data.target_names
 # --8<-- [start:pulp-exhaustive-search]
 search = PiPLSSearchCV(
     cv=INNER_CV,
-    rank_selection=CVRank(search_method="exhaustive"),
+    rank_selection=RankSearch(search_method="exhaustive"),
     refit=False,
 ).fit(X, Y)
 path = search.component_path_
@@ -74,7 +74,7 @@ rank_profile = search.predictor_rank_profile(n_components)
 outer_cv = RepeatedKFold(n_splits=5, n_repeats=10, random_state=1)
 assessment = PiPLSSearchCV(
     cv=INNER_CV,
-    rank_selection=CVRank(search_method="exhaustive"),
+    rank_selection=RankSearch(search_method="exhaustive"),
     component_selection=FixedComponents(n_components),
 )
 results = cross_validate(
@@ -189,7 +189,7 @@ def _search_surface_figure(
     axis.grid(which="minor", linewidth=0.5, color="white", alpha=0.65)
     axis.tick_params(which="minor", bottom=False, left=False)
     axis.set_xlabel(r"Number of components $h$")
-    axis.set_ylabel(r"Predictor rank $r_\pi$")
+    axis.set_ylabel(r"Predictor rank $r_\Pi$")
     axis.set_title(title)
     colorbar = figure.colorbar(image, ax=axis, shrink=0.86)
     colorbar.set_label("Standardized CV-MSE")
@@ -208,7 +208,7 @@ def _render_search_domain(
     axis.text(
         float(component_values[-1]) - 1.3,
         2.1,
-        r"$r_\pi < h$" + "\nnot admissible",
+        r"$r_\Pi < h$" + "\nnot admissible",
         ha="center",
         va="center",
     )
@@ -466,7 +466,7 @@ def _render_oof_response_r2(
 
 # --8<-- [start:plot-pulp-component-path]
 _plot_component_path(
-    path, selection=None, title=r"Pulp $\Pi$-PLS component path before selection",
+    path, selection=None, title=r"Pulp $\Pi$-PLS component path before manual selection",
     output_path=ANALYSIS_DIR / f"component_path{FIGURE_SUFFIX}",
 )
 # --8<-- [end:plot-pulp-component-path]

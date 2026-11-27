@@ -9,7 +9,7 @@ from sklearn.preprocessing import StandardScaler
 
 from pipls import PiPLSRegression, PiPLSSearchCV
 from pipls.metrics import neg_response_standardized_mse
-from pipls.selection import CVRank, EPVRank, FixedComponents, FixedRank
+from pipls.selection import EPVRank, FixedComponents, FixedRank, RankSearch
 from pipls.validation import OOFReport
 
 
@@ -27,11 +27,13 @@ def native(estimator, X, y, cv, **kwargs):
     )
 
 
-@pytest.mark.parametrize("rule", [FixedRank(2), EPVRank(5), CVRank([1, 2])])
+@pytest.mark.parametrize("rule", [FixedRank(2), EPVRank(5), RankSearch([1, 2])])
 def test_native_nested_equivalence(data, rule, monkeypatch):
     X, y = data
     search = PiPLSSearchCV(
-        estimator=make_pipeline(StandardScaler(), PiPLSRegression(n_components=1)),
+        estimator=make_pipeline(
+            StandardScaler(), PiPLSRegression(n_components=1, predictor_rank=1),
+        ),
         rank_selection=rule, component_selection=FixedComponents(1), cv=3,
     )
     cv = RepeatedKFold(n_splits=3, n_repeats=2, random_state=18)
@@ -66,7 +68,7 @@ def test_native_nested_equivalence(data, rule, monkeypatch):
 def test_partial_singleton_and_retention(data):
     X, y = data
     y = y[:, 0]
-    model = PiPLSRegression(n_components=1, rank_selection=FixedRank(2))
+    model = PiPLSRegression(n_components=1, predictor_rank=2)
     splits = tuple(LeaveOneOut().split(X))[:3]
     results = native(model, X, y, splits)
     del results["test_score"]
@@ -79,7 +81,7 @@ def test_partial_singleton_and_retention(data):
 
 def test_malformed_native_results(data):
     X, y = data
-    model = PiPLSRegression(n_components=1, rank_selection=FixedRank(2))
+    model = PiPLSRegression(n_components=1, predictor_rank=2)
     results = native(model, X, y, 3)
     with pytest.raises(ValueError, match="estimator and indices"):
         OOFReport.from_cv_results({}, X, y)
@@ -100,7 +102,7 @@ def test_malformed_native_results(data):
 def test_group_checks_and_mixed_evidence(data):
     X, y = data
     groups = np.arange(len(X)) // 3
-    model = PiPLSRegression(n_components=1, rank_selection=FixedRank(2))
+    model = PiPLSRegression(n_components=1, predictor_rank=2)
     cv = GroupKFold(3)
     results = native(model, X, y, cv, groups=groups)
     OOFReport.from_cv_results(results, X, y, groups=groups)
@@ -134,7 +136,7 @@ def test_native_grouped_nested(data):
 def test_native_pipeline_and_alternative_scoring(data):
     X, y = data
     model = make_pipeline(
-        StandardScaler(), PiPLSRegression(n_components=1, rank_selection=FixedRank(2)),
+        StandardScaler(), PiPLSRegression(n_components=1, predictor_rank=2),
     )
     results = cross_validate(
         model, X, y, cv=3, return_estimator=True, return_indices=True,
@@ -158,7 +160,7 @@ def test_native_stochastic_splits_and_pandas_row_order(data, monkeypatch):
     targets = pd.DataFrame(y, index=index, columns=["a", "b"])
     cv = KFold(3, shuffle=True, random_state=np.random.RandomState(22))
     model = make_pipeline(
-        StandardScaler(), PiPLSRegression(n_components=1, rank_selection=FixedRank(2)),
+        StandardScaler(), PiPLSRegression(n_components=1, predictor_rank=2),
     )
     results = native(model, frame, targets, cv)
     predictions = [
@@ -189,7 +191,7 @@ def test_native_partial_fit_failure_is_not_silently_omitted(data):
     from sklearn.exceptions import FitFailedWarning
 
     X, y = data
-    model = PiPLSRegression(n_components=1, rank_selection=FixedRank(2))
+    model = PiPLSRegression(n_components=1, predictor_rank=2)
     splits = [(np.arange(20), np.arange(20, 30)), (np.array([0]), np.arange(1, 30))]
     with pytest.warns(FitFailedWarning):
         results = cross_validate(
@@ -206,7 +208,7 @@ def test_native_repetition_metadata_for_explicit_splits(data):
     X, y = data
     cv = RepeatedKFold(n_splits=3, n_repeats=2, random_state=7)
     splits = tuple(cv.split(X, y))
-    model = PiPLSRegression(n_components=1, rank_selection=FixedRank(2))
+    model = PiPLSRegression(n_components=1, predictor_rank=2)
     results = native(model, X, y, splits)
     ordinary = OOFReport.from_cv_results(results, X, y)
     assert ordinary.repetition_ids is None
@@ -221,7 +223,7 @@ def test_native_boolean_masks_and_search(data):
     X, y = data
     splits = tuple(RepeatedKFold(n_splits=3, n_repeats=2, random_state=7).split(X))
     masks = [(np.isin(np.arange(len(X)), a), np.isin(np.arange(len(X)), b)) for a, b in splits]
-    model = PiPLSRegression(n_components=1, rank_selection=FixedRank(2))
+    model = PiPLSRegression(n_components=1, predictor_rank=2)
     integer_results = native(model, X, y, splits)
     mask_results = native(model, X, y, masks)
     expected = OOFReport.from_cv_results(integer_results, X, y)
@@ -241,7 +243,7 @@ def test_native_boolean_masks_and_search(data):
 
 def test_inconsistent_repeated_split_count(data):
     X, y = data
-    model = PiPLSRegression(n_components=1, rank_selection=FixedRank(2))
+    model = PiPLSRegression(n_components=1, predictor_rank=2)
     cv = RepeatedKFold(n_splits=3, n_repeats=2, random_state=7)
     results = native(model, X, y, cv)
     wrong = RepeatedKFold(n_splits=2, n_repeats=2, random_state=7)
@@ -261,7 +263,7 @@ def test_missing_groups_rejected_at_both_boundaries(data, missing):
     search = PiPLSSearchCV(rank_selection=FixedRank(2), cv=3)
     with pytest.raises(ValueError, match="nonmissing"):
         search.fit(X, y, groups=groups)
-    model = PiPLSRegression(n_components=1, rank_selection=FixedRank(2))
+    model = PiPLSRegression(n_components=1, predictor_rank=2)
     results = native(model, X, y, 3)
     with pytest.raises(ValueError, match="nonmissing"):
         OOFReport.from_cv_results(results, X, y, groups=groups)
@@ -299,7 +301,7 @@ def test_wrong_length_masks_rejected_at_both_boundaries(data):
     search = PiPLSSearchCV(rank_selection=FixedRank(2), cv=[(train[:-1], test)])
     with pytest.raises(ValueError, match="Boolean mask"):
         search.fit(X, y)
-    model = PiPLSRegression(n_components=1, rank_selection=FixedRank(2))
+    model = PiPLSRegression(n_components=1, predictor_rank=2)
     results = native(model, X, y, [(train, test)])
     results["indices"]["train"] = (train[:-1],)
     with pytest.raises(ValueError, match="Boolean mask"):
@@ -315,7 +317,7 @@ def test_categorical_groups_at_both_boundaries(data):
     search = PiPLSSearchCV(rank_selection=FixedRank(2), cv=cv).fit(X, y, groups=groups)
     for a, b in search.cv_splits_:
         assert not np.intersect1d(groups[a], groups[b]).size
-    model = PiPLSRegression(n_components=1, rank_selection=FixedRank(2))
+    model = PiPLSRegression(n_components=1, predictor_rank=2)
     results = native(model, X, y, cv, groups=groups)
     report = OOFReport.from_cv_results(results, X, y, groups=groups)
     for fold in report.fold_results:
@@ -325,10 +327,11 @@ def test_categorical_groups_at_both_boundaries(data):
 @pytest.mark.parametrize("kind", ["ordinary", "nested", "nested_pipeline"])
 def test_report_uses_fitted_rank_rule_after_parameter_changes(data, kind):
     X, y = data
-    model = PiPLSRegression(n_components=1, rank_selection=EPVRank(5, 2))
+    model = PiPLSRegression(n_components=1, predictor_rank=2)
     template = make_pipeline(StandardScaler(), model) if kind == "nested_pipeline" else model
     estimator = (
-        PiPLSSearchCV(estimator=template, component_selection=FixedComponents(1), cv=3)
+        PiPLSSearchCV(estimator=template, rank_selection=EPVRank(5, 2),
+                      component_selection=FixedComponents(1), cv=3)
         if kind != "ordinary" else template
     )
     results = native(estimator, X, y, KFold(3))
@@ -339,12 +342,14 @@ def test_report_uses_fitted_rank_rule_after_parameter_changes(data, kind):
             fitted = fitted.best_estimator_
         if kind == "nested_pipeline":
             fitted = fitted.steps[-1][1]
-        fitted.rank_selection.set_params(samples_per_rank=8, max_rank=1)
-        fitted.set_params(rank_selection=FixedRank(1), n_components=2)
+        fitted.set_params(predictor_rank=1, n_components=2)
     actual = OOFReport.from_cv_results(results, X, y)
     np.testing.assert_array_equal(actual.oof_predictions, expected.oof_predictions)
     for fold, reference in zip(actual.fold_results, expected.fold_results, strict=True):
-        assert fold.epv_parameters == reference.epv_parameters == (5.0, 2)
+        assert fold.rank_policy_description == reference.rank_policy_description
+        assert fold.rank_policy_description == (
+            None if kind == "ordinary" else "EPVRank(samples_per_rank=5.0, max_rank=2)"
+        )
         assert fold.n_components == reference.n_components == 1
         assert fold.predictor_rank == reference.predictor_rank
 
@@ -353,7 +358,7 @@ def test_report_uses_fitted_rank_rule_after_parameter_changes(data, kind):
         train = results["indices"]["train"][0]
         best = search.best_estimator_
         regression = best.steps[-1][1] if kind == "nested_pipeline" else best
-        regression.set_params(n_components=1, rank_selection=EPVRank(5, 2))
+        regression.set_params(n_components=1, predictor_rank=2)
         best.fit(X[train], y[train])
         with pytest.raises(ValueError, match="selection provenance"):
             OOFReport.from_cv_results(results, X, y)
@@ -376,7 +381,7 @@ def test_report_rejects_complex_evidence(data, monkeypatch):
     from dataclasses import replace
 
     X, y = data
-    model = PiPLSRegression(n_components=1, rank_selection=FixedRank(2))
+    model = PiPLSRegression(n_components=1, predictor_rank=2)
     results = native(model, X, y, KFold(3))
     report = OOFReport.from_cv_results(results, X, y)
     with pytest.raises(ValueError, match="y.*real-valued"):

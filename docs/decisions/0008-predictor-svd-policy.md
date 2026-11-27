@@ -17,9 +17,8 @@ rank-exactness result fields, without compatibility aliases. CV splitter, synthe
 and pipeline transformer random states are unaffected. Adaptive rank search remains a candidate
 coverage policy, not a linear-algebra approximation.
 
-Retain training-partition-local predictor basis reuse and its existing memory budget from N25.
-Pipelines and estimator subclasses retain ordinary candidate fitting; no new preprocessing
-cache or stochastic-transformer handling is introduced.
+Retain partition-local predictor basis reuse under Decision 0168, which also defines
+prepared standard pipelines for data-dependent local policies and the subclass boundary.
 
 ## Rationale
 
@@ -27,4 +26,4 @@ N25 measured a direct-fit speed advantage for randomized SVD on a large low-rank
 problem, but did not establish a corresponding advantage for optimized complete searches.
 The maintainer chose a single numerical route to simplify scientific rank evidence, API,
 implementation, testing and documentation. Large individual low-rank fits may become slower.
-Historical solver benchmarks remain in Decision 0168 and the prior Git history.
+Historical solver benchmarks are available in Git history of Decision 0168.

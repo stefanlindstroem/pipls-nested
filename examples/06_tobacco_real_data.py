@@ -28,7 +28,7 @@ from pipls.inspection import (
     prediction_diagnostics,
 )
 from pipls.metrics import neg_response_standardized_mse
-from pipls.selection import CVRank, MinimumCVMSE
+from pipls.selection import MinimumCVMSE, RankSearch
 from pipls.validation import OOFReport
 
 ANALYSIS_DIR = Path(__file__).resolve().parent / "results" / "tobacco_post_analysis"
@@ -52,7 +52,7 @@ def main() -> None:
 
     # Prefer smaller ranks within 20% of the reference CV score magnitude.
     search = PiPLSSearchCV(
-        rank_selection=CVRank(
+        rank_selection=RankSearch(
             search_method="adaptive",
             relative_tolerance=PREDICTOR_RANK_RELATIVE_TOLERANCE,
         ),

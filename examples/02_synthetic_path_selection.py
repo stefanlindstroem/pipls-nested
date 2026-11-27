@@ -1,19 +1,17 @@
 """Inspect a component path, select one pair, and fit synthetic Π-PLS."""
 
+# --8<-- [start:synthetic-setup]
 from pathlib import Path
 
 import matplotlib.pyplot as plt
 import numpy as np
-
-# --8<-- [start:import-synthetic-kfold]
 from sklearn.model_selection import KFold
 
-# --8<-- [end:import-synthetic-kfold]
 from pipls import PiPLSSearchCV
 from pipls.component_path import ComponentPath, Selection
 from pipls.datasets import make_synthetic_data
 from pipls.inspection import prediction_diagnostics
-from pipls.selection import CVRank
+from pipls.selection import RankSearch
 
 # The documentation renderer can override only the output location and format.
 ANALYSIS_DIR = globals().get(
@@ -24,6 +22,8 @@ ANALYSIS_DIR.mkdir(parents=True, exist_ok=True)
 FIGURE_METADATA = (
     {"Creator": "Pi-PLS repository", "Date": None} if FIGURE_SUFFIX == ".svg" else None
 )
+# --8<-- [end:synthetic-setup]
+
 # --8<-- [start:define-synthetic-cv]
 CV = KFold(n_splits=5, shuffle=True, random_state=0)
 # --8<-- [end:define-synthetic-cv]
@@ -44,7 +44,7 @@ Y_train, Y_test = Y[:120], Y[120:]
 # --8<-- [end:generate-synthetic-data]
 
 # --8<-- [start:fit-synthetic-search]
-search = PiPLSSearchCV(cv=CV, rank_selection=CVRank(), refit=False).fit(X_train, Y_train)
+search = PiPLSSearchCV(cv=CV, rank_selection=RankSearch(), refit=False).fit(X_train, Y_train)
 # --8<-- [end:fit-synthetic-search]
 
 # --8<-- [start:inspect-synthetic-component-path]
@@ -122,7 +122,7 @@ def _plot_component_path(
 _plot_component_path(
     path,
     selection=None,
-    title=r"Synthetic $\Pi$-PLS component path before selection",
+    title=r"Synthetic $\Pi$-PLS component path before manual selection",
     output_path=ANALYSIS_DIR / f"component_path{FIGURE_SUFFIX}",
 )
 # --8<-- [end:plot-synthetic-component-path]

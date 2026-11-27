@@ -25,9 +25,8 @@ from ._result_validation import (
     _validate_partition_separation,
 )
 from ._sklearn_compat import _terminal_pipeline_estimator
-from .component_path import EPVParameters, Selection
+from .component_path import Selection
 from .metrics import _response_scale_for_scoring, _response_standardized_mse
-from .selection import EPVRank
 
 __all__ = [
     "FoldResult",
@@ -46,7 +45,7 @@ class FoldResult:
     are training-derived; ``mse`` is response-standardized MSE. ``r2`` is the
     uniform-average validation score, or None
     for a singleton validation set. ``predictor_rank`` is the realized integer;
-    ``epv_parameters`` identifies an automatic rank configuration when applicable.
+    ``rank_policy_description`` describes a data-dependent local policy when applicable.
     Inner splits, when present, are mapped into the original input row coordinates.
     The optional estimator is a mutable fitted object, not immutable evidence.
     """
@@ -57,7 +56,7 @@ class FoldResult:
     response_scale: FloatArray
     n_components: int
     predictor_rank: int
-    epv_parameters: EPVParameters | None
+    rank_policy_description: str | None
     mse: float
     r2: float | None
     selection: Selection | None = None
@@ -109,7 +108,7 @@ class FoldResult:
         return (type(self), (
             self.train_indices, self.validation_indices, self.predictions,
             self.response_scale, self.n_components, self.predictor_rank,
-            self.epv_parameters, self.mse, self.r2, self.selection,
+            self.rank_policy_description, self.mse, self.r2, self.selection,
             self.inner_splits, self.estimator,
         ))
 
@@ -395,16 +394,14 @@ def _extract_validation_fold(
     y_validation = _safe_indexing(y, validation)
     prediction = _as_real_float_array(estimator.predict(X_validation), name="predictions")
     scale = _as_real_float_array(_response_scale_for_scoring(estimator), name="response_scale")
-    rule = fitted._fitted_rank_rule_
-    epv_parameters = (
-        (float(rule.samples_per_rank), rule.max_rank)
-        if isinstance(rule, EPVRank) else None
+    rank_policy_description = (
+        None if selection is None else selection.rank_policy_description
     )
     r2 = None if validation.size < 2 else float(r2_score(y_validation, prediction))
     return FoldResult(
         train_indices=train, validation_indices=validation, predictions=prediction,
         response_scale=scale, n_components=int(fitted.n_components_),
-        predictor_rank=int(fitted.predictor_rank_), epv_parameters=epv_parameters,
+        predictor_rank=int(fitted.predictor_rank_), rank_policy_description=rank_policy_description,
         mse=_response_standardized_mse(y_validation, prediction, scale), r2=r2,
         selection=selection, inner_splits=inner_splits,
         estimator=estimator if return_estimator else None,

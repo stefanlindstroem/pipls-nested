@@ -226,7 +226,7 @@ def _render_conditioned_component_path(
             va = "top"
 
         axis.annotate(
-            rf"$r_\pi={int(rank_value)}$",
+            rf"$r_\Pi={int(rank_value)}$",
             (h_value, mse_value),
             xytext=xytext,
             textcoords="offset points",
@@ -411,7 +411,7 @@ def _write_manifest(
         "analysis": {
             "chosen_n_components": selection.n_components,
             "chosen_predictor_rank": selection.predictor_rank,
-            "rank_policy": "CVRank",
+            "rank_policy": "RankSearch",
             "component_selection": "manual",
             "validation_kind": report.validation_kind,
             "nested_mean_fold_mse": report.mean_fold_mse,

@@ -3,12 +3,10 @@
 ## Status
 
 Accepted and implemented. The active API uses tolerance-based minimum-CV-MSE selection and
-descriptive split SD; the complete Pulp workflow and Tutorial 3 use ten repeated five-fold
-partitions.
+descriptive split SD.
 
-[Decision 0166](0166-compositional-selection-and-nested-validation.md) records the accepted target
-for the pending selection and validation migration. N05 supersedes its old rank and component configuration interfaces; remaining contracts
-continue to apply until the corresponding migration patch changes them.
+[Decision 0166](0166-compositional-selection-and-nested-validation.md) defines current policy
+configuration and selection/refitting interfaces. This decision retains the tolerance contract.
 
 ## Context
 
@@ -58,7 +56,7 @@ S_h
 }.
 \end{equation}
 
-Thus `cv_mse_mean` is the arithmetic mean over all materialized split losses and `cv_mse_std` is
+Thus `mean_cv_mse` is the arithmetic mean over all materialized split losses and `std_cv_mse` is
 the population standard deviation over those same losses (`ddof=0`). When repeated $K$-fold CV is
 used, all $K R$ split losses enter these quantities equally.
 
@@ -99,28 +97,14 @@ M_{\min}+\delta_{\mathrm{abs}}
 \right].
 \end{equation}
 
-The rule selects the smallest evaluated component count satisfying `cv_mse_mean <= T`. The selected
-predictor rank is the rank already associated with that component-path row. Decision 0148 defines
+The rule selects the smallest evaluated component count satisfying `mean_cv_mse <= T`. The selected
+row retains its associated integer-rank or local-policy evidence. Decision 0148 defines
 how optimized ranks are tolerance-conditioned before this component path is formed. The path remains
 ordered by ascending component count, so the first qualifying row is the selected row.
 
-The public arguments are:
-
-```python
-search.select(
-    rule="minimum_cv_mse",
-    relative_tolerance=None,
-    absolute_tolerance=np.inf,
-)
-
-search.fit_selected(
-    X,
-    Y,
-    rule="minimum_cv_mse",
-    relative_tolerance=None,
-    absolute_tolerance=np.inf,
-)
-```
+The tolerances are parameters of `MinimumCVMSE`, used as the search component-selection rule
+or supplied to `select(component_selection=...)` on an evaluated path. Pass the resulting
+`Selection` to `fit_selected()`; refitting does not accept separate tolerance arguments.
 
 `relative_tolerance=None` resolves to
 
@@ -138,7 +122,7 @@ not demonstrate the absolute option; public documentation must state its semanti
 
 Relative tolerance must be finite and nonnegative. Absolute tolerance must be nonnegative and may
 be positive infinity. NaN and negative infinity are invalid. Nondefault tolerance requests apply
-only to `rule="minimum_cv_mse"`.
+only to `MinimumCVMSE`.
 
 ### Retain complete selection provenance
 
@@ -157,7 +141,7 @@ tolerance provenance. Under Decision 0148 it retains independent predictor-rank 
 path policy is optimized. `cv_mse_threshold` is derived from the reference minimum and the two
 component-count tolerances; it is not stored as independent state.
 
-Manual component-count selections and `rule="best_score"` selections do not carry tolerance
+Manual component-count selections and `BestScore` selections do not carry tolerance
 provenance.
 
 ### Keep the one-standard-error surface retired
@@ -174,31 +158,12 @@ _select_one_standard_error()
 No compatibility alias is retained. Historical decisions and changelog entries may keep
 historically accurate wording.
 
-### Use repeated CV in Tutorial 3 and its Pulp experiment
+### Repeated CV and assessment
 
-The complete Pulp analysis and Tutorial 3 use:
-
-```python
-RepeatedKFold(
-    n_splits=5,
-    n_repeats=10,
-    random_state=0,
-)
-```
-
-The search therefore materializes 50 splits. Candidate means and SDs use all 50 split losses. Each
-Pulp observation normally receives ten OOF predictions, which are averaged in `oof_report()` and
-recorded through `oof_prediction_counts == 10`.
-
-The tutorial must state that this search is approximately ten times as expensive as the former
-single five-fold partition. Repetition is introduced only in the complete Pulp workflow; the quick
-start and other maintained examples remain computationally lighter unless separately decided.
-
-### Keep outer evaluation out of scope
-
-This transition changes inner path selection and descriptive reporting only. It does not introduce a
-nested-CV or repeated outer-evaluation class. Independent evaluation of the complete
-search-select-refit procedure remains a separate future design problem.
+All repeated inner splits contribute equally to path means and population SD. Repetition does
+not justify an independent-sample standard error. Native outer assessment and report
+aggregation belong to [0167](0167-native-validation-and-report-construction.md); maintained
+workflow ownership belongs to [0165](0165-selection-evidence-and-oof-diagnostic-boundary.md).
 
 ## Consequences
 

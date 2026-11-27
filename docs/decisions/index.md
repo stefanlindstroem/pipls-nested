@@ -48,7 +48,7 @@ This index lists current numbered decisions only. Completed intermediate records
 
 - [0166: compositional selection and nested validation](0166-compositional-selection-and-nested-validation.md)
 
-- [0167: native validation and report construction (implementation pending)](0167-native-validation-and-report-construction.md)
+- [0167: native validation and report construction](0167-native-validation-and-report-construction.md)
 
 - [0168: reference implementation cleanup](0168-reference-implementation-cleanup.md)
 

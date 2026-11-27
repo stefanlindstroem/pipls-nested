@@ -8,11 +8,11 @@ from sklearn.base import BaseEstimator, clone
 
 from pipls.selection import (
     BestScore,
-    CVRank,
     EPVRank,
     FixedComponents,
     FixedRank,
     MinimumCVMSE,
+    RankSearch,
 )
 
 
@@ -21,7 +21,7 @@ from pipls.selection import (
     [
         FixedRank(9),
         EPVRank(5, 8),
-        CVRank([2, 4], relative_tolerance=0.02),
+        RankSearch([2, 4], relative_tolerance=0.02),
         FixedComponents(3),
         MinimumCVMSE([1, 3], absolute_tolerance=0.1),
         BestScore(),
@@ -53,7 +53,7 @@ def test_nested_parameter_management():
 
 def test_constructor_preserves_candidate_configuration():
     candidates = [4, 2]
-    rule = CVRank(candidates)
+    rule = RankSearch(candidates)
     assert rule.candidates is candidates
     rule._validate()
     assert candidates == [4, 2]
@@ -81,7 +81,7 @@ def test_invalid_epv_coefficient(value):
 
 @pytest.mark.parametrize(
     ("factory", "values"),
-    [(CVRank, values) for values in ([], [1, 1], [0], [True, 2], [1.0], "bad", None, [[1]])]
+    [(RankSearch, values) for values in ([], [1, 1], [0], [True, 2], [1.0], "bad", None, [[1]])]
     + [(MinimumCVMSE, []), (BestScore, [])],
 )
 def test_invalid_candidates(factory, values):
@@ -91,8 +91,8 @@ def test_invalid_candidates(factory, values):
 
 @pytest.mark.parametrize(
     ("factory", "keyword", "value"),
-    [(CVRank, "relative_tolerance", value) for value in (-1, np.inf, np.nan, True, 10**400)]
-    + [(CVRank, "absolute_tolerance", value) for value in (np.nan, -np.inf, -1, False, 10**400)]
+    [(RankSearch, "relative_tolerance", value) for value in (-1, np.inf, np.nan, True, 10**400)]
+    + [(RankSearch, "absolute_tolerance", value) for value in (np.nan, -np.inf, -1, False, 10**400)]
     + [(MinimumCVMSE, "relative_tolerance", -1), (MinimumCVMSE, "absolute_tolerance", -1)],
 )
 def test_invalid_tolerances(factory, keyword, value):
@@ -100,7 +100,7 @@ def test_invalid_tolerances(factory, keyword, value):
         factory(**{keyword: value})._validate()
 
 
-@pytest.mark.parametrize("factory", [CVRank, EPVRank])
+@pytest.mark.parametrize("factory", [RankSearch, EPVRank])
 def test_invalid_rank_cap(factory):
     with pytest.raises(ValueError, match="max_rank"):
         factory(max_rank=0)._validate()
@@ -108,7 +108,7 @@ def test_invalid_rank_cap(factory):
 
 def test_invalid_search_method():
     with pytest.raises(ValueError, match="search_method"):
-        CVRank(search_method="unknown")._validate()
+        RankSearch(search_method="unknown")._validate()
 
 
 def test_validation_after_set_params():
@@ -118,6 +118,6 @@ def test_validation_after_set_params():
 
 
 def test_valid_numpy_candidates_and_scalars():
-    CVRank(np.array([2, 4]))._validate()
+    RankSearch(np.array([2, 4]))._validate()
     FixedRank(np.int64(2))._validate()
     EPVRank(np.float64(5))._validate()

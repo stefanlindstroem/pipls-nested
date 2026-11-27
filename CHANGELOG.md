@@ -2,6 +2,33 @@
 
 ## Unreleased
 
+- Raise valid data-dependent local policy ranks to the candidate component count without a
+  warning. Component feasibility uses the common hard predictor-rank ceiling; EPV caps apply
+  to the baseline only. Record the realized ranks in CV and refit evidence.
+
+- Validate raw inputs to manual refitting before any preprocessing, consistently with search
+  fitting; reject mismatched sample counts rather than truncating observations.
+
+- Accept user-defined callable spectral rank policies in `PiPLSSearchCV`, using `PredictorInfo`
+  from each prepared training partition. Validate returned ranks without clipping, retain the
+  saved policy independently of selection evidence, and reuse standard pipeline preparation.
+  Custom pipeline subclasses are not supported with user-defined spectral policies.
+
+- Require integer `n_components` and `predictor_rank` in `PiPLSRegression`. Move EPV and
+  all rank selection to `PiPLSSearchCV`; ordinary CV of a selected model now retains both
+  dimensions. Report fixed full-input dimensions in `best_params_`.
+
+- Separate saved executable selection configurations from immutable rank evidence. Record
+  local policy descriptions, full-input ranks and per-search fit identifiers; reject selection
+  handoffs from separate search fits even when the numerical evidence agrees.
+
+- Retain the exact predictor spectrum and introduce callable built-in local rank policies.
+  EPV pipeline searches reuse the training-local preprocessing realization for candidates and
+  automatic refit, without changing the regression interface.
+
+- Rename `CVRank` to `RankSearch` in `pipls.selection`, without changing its parameters or
+  search behavior. No compatibility alias is retained.
+
 - Reject nested OOF report construction when the fitted regression no longer retains the
   search selection provenance.
 

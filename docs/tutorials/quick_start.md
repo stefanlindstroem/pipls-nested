@@ -33,10 +33,10 @@ responses.
 
 ## Search, select, and refit
 
-The complete automatic workflow is one chained expression. `fit()` evaluates the cross-validated
-path using fit-local EPV by default, applies the configured `MinimumCVMSE()` rule, selecting
-the smallest component count within the default machine-scale
-tolerance of the minimum mean CV-MSE and fits that fixed model on all observations:
+`fit()` evaluates the cross-validated path using fit-local EPV by default. It applies
+`MinimumCVMSE()` to select the smallest component count within the default machine-scale
+tolerance of the minimum mean CV-MSE, then fits that model on all observations using the
+full-input rank:
 
 ```python
 --8<-- "examples/01_pulp_quick_start.py:fit-selected-pulp-model"
@@ -94,6 +94,6 @@ the prescribed component count.
 
 ## Reproduce this tutorial
 
-The maintained calculation is `examples/01_pulp_quick_start.py`, and the code blocks above are
-checked snippets from that file. From a source checkout, `make docs-figures` regenerates the SVG and
+The maintained calculation is `examples/01_pulp_quick_start.py`, and the initial fitting and plotting
+blocks are snippets from that file. From a source checkout, `make docs-figures` regenerates the SVG and
 `make docs` builds the strict documentation site.

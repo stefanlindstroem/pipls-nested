@@ -19,42 +19,21 @@ changes the predictor representation inside each fold.
 
 ## Decision
 
-Determine the path ceiling before candidate evaluation from the minimum verified predictor rank
-across the materialized training folds.
+Determine the hard rank ceiling across the materialized training partitions and the full-input
+refit partition, including with `refit=False`. For each partition, fit preprocessing only on its
+training observations, apply the terminal regression's predictor centering/scaling, and use the
+full thin predictor SVD under [0008](0008-predictor-svd-policy.md). No response-subspace fit is
+needed for predictor feasibility. Use the same verified numerical rank as fixed fitting.
 
-1. For each training fold, fit any pipeline preprocessing only on that fold and obtain the
-   predictors supplied to the terminal `PiPLSRegression`.
-2. Apply the terminal estimator's predictor centering/scaling and run the same private predictor-SVD
-   decomposition used by fixed fitting at the fold's centered algebraic rank ceiling. Preserve the
-   configured predictor-SVD policy and random-state parameter; response-side Π-PLS work is not part
-   of feasibility preflight.
-3. Fixed fitting still reports rank infeasibility through the private core error carrying the
-   requested rank, verified rank, exactness flag, and tolerance. Search preflight reads the same
-   predictor decomposition evidence directly. The public fixed-estimator failure remains a
-   `ValueError` with the existing numerical-rank message.
-4. Let $r_{\mathrm{num,min}}$ be the minimum verified rank across folds. The hard search ceiling is
-
-   \begin{equation}
-   r_{\pi,\mathrm{hard}}=\min\left[p_{\min},n_{\mathrm{train,min}}-1,
-   r_{\mathrm{num,min}}\right].
-   \end{equation}
-
-   An integer `max_predictor_rank` is an additional user upper bound. The explicit EPV policy first
-   computes its full-sample nominal $\min[p,\lceil n/c\rceil]$ rank and then clips it by this hard
-   ceiling and any user maximum.
-5. Validate explicit component and predictor-rank sequences against this resolved ceiling before
-   scoring any candidate. Do not add failed or nonfinite candidate rows to `cv_results_`.
-6. If any fold has no positive verified predictor rank, fail clearly and transactionally.
-7. Predictor-rank preflight uses full thin SVD under [Decision 0008](0008-predictor-svd-policy.md).
-   Unrelated preprocessing warnings remain visible.
+The hard domain and integer cap are defined in [0154](0154-full-domain-predictor-rank-selection.md)
+and [Mathematics](../maintainers/mathematics.md#path-selection-boundary). Resolve local policies
+per partition under [0166](0166-compositional-selection-and-nested-validation.md); do not replace
+all realized ranks with the common minimum. Validate explicit candidate domains before scoring.
+If a partition has no feasible positive rank, fail clearly and transactionally. Unrelated
+preprocessing warnings remain visible. Reuse and pipeline preparation follow
+[0168](0168-reference-implementation-cleanup.md).
 
 ## Consequences
 
-Default and explicit path searches now treat rank-deficient predictors as an ordinary bounded
-search case. `max_predictor_rank_` records the effective hard/user ceiling, and
-`n_components_values="all"` resolves only component counts supported by the active predictor-rank
-policy.
-
-The preflight adds one predictor decomposition per training fold and one fold-local preprocessing
-fit for pipelines. It does not construct a response subspace or complete a dummy Π-PLS fit.
-Candidate evaluation, OOF generation, and refit behavior are otherwise unchanged.
+`max_predictor_rank_` records the common feasibility bound, which limits admissible component
+counts for data-dependent local policies. This does not necessarily equal every realized rank.

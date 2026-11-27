@@ -10,7 +10,7 @@ from sklearn.pipeline import make_pipeline
 from sklearn.preprocessing import StandardScaler
 
 from pipls import PiPLSRegression, PiPLSSearchCV
-from pipls.selection import CVRank, EPVRank, FixedComponents, FixedRank
+from pipls.selection import EPVRank, FixedComponents, FixedRank, RankSearch
 from tests.native_validation import native_report
 
 
@@ -22,12 +22,14 @@ def data():
     return X, y
 
 
-@pytest.mark.parametrize("rule", [FixedRank(2), EPVRank(5), CVRank([1, 2])])
+@pytest.mark.parametrize("rule", [FixedRank(2), EPVRank(5), RankSearch([1, 2])])
 def test_public_nested_repeated_oof(data, rule):
     X, y = data
     search = PiPLSSearchCV(
         rank_selection=rule, component_selection=FixedComponents(1), cv=3,
-        estimator=make_pipeline(StandardScaler(), PiPLSRegression(n_components=1)),
+        estimator=make_pipeline(
+            StandardScaler(), PiPLSRegression(n_components=1, predictor_rank=1),
+        ),
     )
     outer_cv = RepeatedKFold(n_splits=3, n_repeats=2, random_state=9)
     report = native_report(search, X, y, cv=outer_cv, return_estimator=True)
@@ -77,13 +79,16 @@ def test_selected_configuration_is_cloned_without_reselection(data):
     assert report.repetition_r2 is None
     assert all(f.selection is None and not f.inner_splits for f in report.fold_results)
     assert all(f.estimator is None for f in report.fold_results)
-    assert all(f.predictor_rank == 4 or f.predictor_rank == 5 for f in report.fold_results)
+    assert all(
+        f.predictor_rank == search.best_estimator_.predictor_rank_
+        and f.rank_policy_description is None for f in report.fold_results
+    )
     assert pickle.dumps(search) == before
 
 
 def test_explicit_repetitions_and_invalid_membership(data):
     X, y = data
-    model = PiPLSRegression(rank_selection=FixedRank(2), n_components=1)
+    model = PiPLSRegression(predictor_rank=2, n_components=1)
     splits = tuple(RepeatedKFold(n_splits=3, n_repeats=2, random_state=9).split(X))
     ids = (4, 4, 4, 7, 7, 7)
     report = native_report(model, X, y, cv=splits, repetition_ids=ids)
@@ -99,7 +104,7 @@ def test_explicit_repetitions_and_invalid_membership(data):
 
 def test_partial_singleton_coverage_preserves_undefined_scores(data):
     X, y = data
-    model = PiPLSRegression(rank_selection=FixedRank(2), n_components=1)
+    model = PiPLSRegression(predictor_rank=2, n_components=1)
     report = native_report(model, X, y, cv=tuple(LeaveOneOut().split(X))[:3])
     assert report.fold_r2 == (None, None, None)
     assert report.mean_fold_r2 is None and report.std_fold_r2 is None

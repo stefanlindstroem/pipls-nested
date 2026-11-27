@@ -116,7 +116,7 @@ def test_oof_report_freezes_arrays_and_preserves_pickle() -> None:
     fold = FoldResult(
         train_indices=np.array([1]), validation_indices=np.array([0, 2]),
         predictions=np.array([[1.0, 2.0], [3.0, 4.0]]), response_scale=np.ones(2),
-        n_components=1, predictor_rank=1, epv_parameters=None, mse=0.25, r2=0.25,
+        n_components=1, predictor_rank=1, rank_policy_description=None, mse=0.25, r2=0.25,
     )
     report = OOFReport(
         fold_results=(fold, fold),
@@ -149,7 +149,7 @@ def test_oof_average_recovers_overflow_without_changing_other_entries(multivaria
     fold = FoldResult(
         train_indices=np.array([3]), validation_indices=np.array([0, 1, 2]),
         predictions=values, response_scale=np.ones(2 if multivariate else 1),
-        n_components=1, predictor_rank=1, epv_parameters=None, mse=0.25, r2=0.25,
+        n_components=1, predictor_rank=1, rank_policy_description=None, mse=0.25, r2=0.25,
     )
     expected = np.full((4, 2) if multivariate else (4,), np.nan)
     expected[:3] = values
@@ -168,7 +168,7 @@ def test_oof_summary_rejects_nonfinite_statistics(second_loss: float) -> None:
         FoldResult(
             train_indices=np.array(train), validation_indices=np.array(test),
             predictions=np.zeros(2), response_scale=np.ones(1),
-            n_components=1, predictor_rank=1, epv_parameters=None, mse=loss, r2=-loss,
+            n_components=1, predictor_rank=1, rank_policy_description=None, mse=loss, r2=-loss,
         )
         for train, test, loss in [([2, 3], [0, 1], 1e308), ([0, 1], [2, 3], second_loss)]
     )

@@ -30,7 +30,8 @@ short, independently understandable explanation.
 
 Only detail that does not have a clearer canonical owner is retained here:
 
-- `theory.md` gives the complete conceptual derivation, interpretation, and limiting cases.
+- `theory.md` retains additional theoretical interpretation and limiting cases; the
+  [public theory overview](../theory.md) gives the conceptual derivation.
 - `mathematics.md` records normative equations, dimensions, notation, and invariants.
 - `numerical_contracts.md` records numerical algorithms, tolerances, degeneracy handling, and
   comparison rules.

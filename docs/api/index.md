@@ -6,7 +6,7 @@ these pages come directly from the public NumPy-style docstrings.
 
 ## Estimators
 
-- [`PiPLSRegression`](regression.md) fits a prescribed component count with a fixed or fit-local EPV rank and documents its fitted
+- [`PiPLSRegression`](regression.md) fits a prescribed integer component count and predictor rank and documents its fitted
   decomposition and direct-fit support warning.
 - [`PiPLSSearchCV`](path.md) evaluates admissible component-count/predictor-rank candidates and
   exposes explicit selection, OOF reporting, and refitting operations.

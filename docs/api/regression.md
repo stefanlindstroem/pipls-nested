@@ -1,32 +1,25 @@
 # PiPLSRegression
 
-`PiPLSRegression` fits a prescribed number of paired latent modes $h$ (`n_components`)
-with either a fixed or an automatically resolved predictor-subspace rank $r_\Pi$.
-It performs no cross-validation. Use [`PiPLSSearchCV`](path.md) for CV-based selection.
+`PiPLSRegression` fits prescribed integer structural dimensions: the number of paired latent
+modes $h$ (`n_components`) and the retained predictor-subspace rank $r_\Pi$ (`predictor_rank`).
+Both are required keyword-only parameters. It performs no model selection. Use
+[`PiPLSSearchCV`](path.md) for rank policies and CV-based selection.
 
 ```python
 from pipls import PiPLSRegression
-from pipls.selection import EPVRank, FixedRank
 
-fixed = PiPLSRegression(n_components=3, rank_selection=FixedRank(9))
-automatic = PiPLSRegression(n_components=3, rank_selection=EPVRank(5))
+model = PiPLSRegression(n_components=3, predictor_rank=9)
 ```
 
-With no rank rule specified, the direct estimator uses `EPVRank()` (ten observations
-per retained direction). This EPV-inspired heuristic controls truncation rather than estimating
-the intrinsic predictor rank. In its experiments the companion paper uses $c=5$ for $n\leq60$ and $c=10$ otherwise; the
-software default is $c=10$ at every sample size. For a training block of size $n_T$ with $p_T$
-transformed predictors,
-EPV retains the minimum of $p_T$, $n_T-1$, the verified numerical rank of the preprocessed
-predictors, $\lceil n_T/c\rceil$ and any `max_rank` cap. The same predictor
-decomposition supplies both the rank evidence and the basis used for regression. The full thin SVD always supplies the complete numerical rank. The
-component count is never silently reduced. A fixed rule instead raises if its rank is infeasible.
+The predictor rank must not exceed the centered algebraic limit or the verified numerical
+rank of the prepared predictors. The component count must not exceed the predictor rank or
+response dimension. Neither dimension is silently adjusted.
 
-`predictor_rank_` and `n_components_` are the realized integer dimensions after every successful
-fit. The complete numerical predictor rank is available in
-`decomposition_.predictor_numerical_rank`. The search estimator alone exposes
-`max_predictor_rank_`, its common rank-feasibility bound.
-Cloning preserves the configured rule, not the realized dimensions. `CVRank` requires a search and is not valid for direct regression. See [Path and selection](../path_selection.md#epv-policy).
+`predictor_rank_` and `n_components_` are the fitted integer dimensions. The complete numerical
+predictor rank is available in `decomposition_.predictor_numerical_rank`. The search alone
+exposes `max_predictor_rank_`, its common feasibility bound. Cloning preserves both configured
+integers, including when cloning a model selected by a search. See
+[Path and selection](../path_selection.md#epv-policy) for EPV and other search rank policies.
 
 The default `response_subspace="cross_covariance"` is the construction used in the
 [peer-reviewed companion publication](../citation.md#companion-paper). The alternative

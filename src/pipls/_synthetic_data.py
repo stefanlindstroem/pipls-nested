@@ -65,9 +65,9 @@ def make_synthetic_data(
     Notes
     -----
     The generator implements the synthetic data model described by Agrawal,
-    Nilsson, and Lindström (2026), *Panoramic Partial Least Squares (Π-PLS): A
+    Nilsson, and Lindström (2027), *Panoramic Partial Least Squares (Π-PLS): A
     transparent and parsimonious multivariate regression model with paired
-    latent directions*, *Computers & Chemical Engineering*, article 109913,
+    latent directions*, *Computers & Chemical Engineering*, 216, article 109913,
     https://doi.org/10.1016/j.compchemeng.2026.109913.
     """
 

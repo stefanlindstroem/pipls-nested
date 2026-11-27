@@ -8,7 +8,7 @@ from types import ModuleType
 import numpy as np
 
 from pipls import PiPLSRegression, PiPLSSearchCV
-from pipls.selection import CVRank
+from pipls.selection import RankSearch
 
 
 def _repository_root() -> Path:
@@ -34,8 +34,8 @@ def test_family_path_evaluator_reuses_one_materialized_protocol() -> None:
 
     searches = {
         policy: PiPLSSearchCV(
-            estimator=PiPLSRegression(n_components=1, response_subspace=policy),
-            rank_selection=CVRank(),
+            estimator=PiPLSRegression(n_components=1, predictor_rank=1, response_subspace=policy),
+            rank_selection=RankSearch(),
             refit=False,
         )
         for policy in ("cross_covariance", "least_squares")

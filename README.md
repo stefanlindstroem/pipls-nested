@@ -52,6 +52,10 @@ The two structural dimensions satisfy $h \leq r_\Pi$, where $r_\Pi$ governs the 
 predictor representation, while $h$ is the component count, i.e., the size of the final paired
 model. The [theory overview](docs/theory.md) gives the complete derivation.
 
+`PiPLSRegression` fits prescribed values of both dimensions. `PiPLSSearchCV` selects components
+under a local rank policy or searches predictor ranks and components jointly; it also supports
+rank search at a prescribed component count.
+
 ## Documentation
 
 The [rendered documentation](https://stefanlindstroem.github.io/pipls/) covers installation,

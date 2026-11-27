@@ -25,7 +25,7 @@ It recomputes canonical metrics independently of native scoring. Responses, pred
 response scales must be real-valued. Supply the original
 row-aligned data and results from the same execution; the constructor cannot verify
 how external estimators were trained. For nested results, the fitted regression must retain
-the selection recorded by its search. Independently refitting the selected regression clears
+the selection recorded by that search fit, including its fit identifier. Independently refitting the selected regression clears
 this record and invalidates nested report construction. The optional `cv` supplies repetition
 metadata only, never new splits. The fold count must match the configured `RepeatedKFold`
 split and repetition counts when membership is inferred. Explicit `repetition_ids`
@@ -61,8 +61,12 @@ Passing `search.cv_splits_` explicitly reuses the exact search splits. Supply th
 row-aligned observations when reusing indices; the report cannot verify their identity.
 If the configuration was selected on these same data, the resulting CV diagnostics are
 selection-conditioned, not independent post-selection assessment. Ordinary CV is appropriate
-for independently prescribed configurations. Fit-local EPV is recalculated in each fit in all cases.
-Fold evidence records the rank rule used during the actual fit, not any later constructor changes.
+for independently prescribed configurations. Ordinary CV of the selected regression holds both
+structural dimensions fixed, even if a data-dependent local policy determined its original full-input
+rank. The rank must be feasible in every new training partition; warnings or errors may occur when it is
+not well supported or infeasible. To repeat local rank resolution, evaluate the search instead.
+Fold evidence records fitted integer ranks; nested evidence also records the local
+`rank_policy_description` from the search selection, not later constructor changes.
 See [Path and selection](path_selection.md) for the selection rules.
 
 ## Ordered out-of-fold predictions { #ordered-out-of-fold-predictions }

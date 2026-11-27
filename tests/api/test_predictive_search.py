@@ -6,12 +6,13 @@ import numpy as np
 import pytest
 from sklearn.base import clone, is_regressor
 from sklearn.exceptions import NotFittedError
+from sklearn.impute import SimpleImputer
 from sklearn.pipeline import make_pipeline
 from sklearn.preprocessing import StandardScaler
 
 from pipls import PiPLSRegression, PiPLSSearchCV
 from pipls.metrics import neg_response_standardized_mse
-from pipls.selection import CVRank, EPVRank, FixedRank, MinimumCVMSE
+from pipls.selection import EPVRank, FixedRank, MinimumCVMSE, RankSearch
 
 
 @pytest.fixture
@@ -22,13 +23,13 @@ def data():
     return X, y
 
 
-@pytest.mark.parametrize("rank_rule", [FixedRank(5), EPVRank(5), CVRank([3, 5])])
+@pytest.mark.parametrize("rank_rule", [FixedRank(5), EPVRank(5), RankSearch([3, 5])])
 @pytest.mark.parametrize("pipeline", [False, True])
 def test_automatic_refit(data, rank_rule, pipeline):
     X, y = data
-    template = PiPLSRegression(n_components=1)
+    template = PiPLSRegression(n_components=1, predictor_rank=1)
     if pipeline:
-        template = make_pipeline(StandardScaler(), template)
+        template = make_pipeline(SimpleImputer(), StandardScaler(), template)
     search = PiPLSSearchCV(
         estimator=template,
         rank_selection=rank_rule,
@@ -49,6 +50,25 @@ def test_automatic_refit(data, rank_rule, pipeline):
     manual = search.fit_selected(X, y, selection=search.selection_)
     np.testing.assert_allclose(search.predict(X), manual.predict(X))
     assert search.score(X, y) == pytest.approx(neg_response_standardized_mse(manual, X, y))
+    # Manual refits share the search input contract, even with an imputer.
+    missing = X.copy()
+    missing[0, 0] = np.nan
+    infinite = y.copy()
+    infinite[0, 0] = np.inf
+    for predictors, responses, match in (
+        (X, y[:-1], "inconsistent numbers of samples"),
+        (X[:-1], y, "inconsistent numbers of samples"),
+        (missing, y, "NaN"),
+        (X, infinite, "infinity"),
+        (X, np.full(y.shape, "nan"), "finite|NaN"),
+        (X.astype(complex), y, "Complex data"),
+        (X[:1], y[:1], "minimum of 2"),
+    ):
+        with pytest.raises(ValueError, match=match):
+            search.fit_selected(predictors, responses)
+    assert search.best_estimator_ is best
+    assert search.selection_ is regression.selection_
+    np.testing.assert_array_equal(search.predict(X), manual.predict(X))
     candidate = clone(template).set_params(**search.best_params_).fit(X, y)
     np.testing.assert_allclose(search.predict(X), candidate.predict(X))
     assert not hasattr(clone(search), "best_estimator_")
@@ -90,7 +110,7 @@ def test_failed_automatic_refit_clears_state(data, monkeypatch):
     def fail(*args, **kwargs):
         raise RuntimeError("refit failure")
 
-    monkeypatch.setattr(search, "fit_selected", fail)
+    monkeypatch.setattr(search, "_fit_selected", fail)
     with pytest.raises(RuntimeError, match="refit failure"):
         search.fit(X, y)
     assert not hasattr(search, "best_estimator_")
@@ -111,7 +131,7 @@ def test_configured_score_delegation(data):
 @pytest.mark.parametrize("refit", [False, True])
 def test_manual_refit_uses_fit_time_template(data, pipeline, refit):
     X, y = data
-    regression = PiPLSRegression(n_components=1, scale_x=True, scale_y=True)
+    regression = PiPLSRegression(n_components=1, predictor_rank=1, scale_x=True, scale_y=True)
     template = make_pipeline(StandardScaler(), regression) if pipeline else regression
     search = PiPLSSearchCV(
         estimator=template, rank_selection=FixedRank(3), cv=3, refit=refit,
@@ -124,7 +144,9 @@ def test_manual_refit_uses_fit_time_template(data, pipeline, refit):
     np.testing.assert_array_equal(
         search.fit_selected(X, y, selection=selection).predict(X), expected
     )
-    search.set_params(estimator=PiPLSRegression(n_components=1, scale_x=False, scale_y=False))
+    search.set_params(estimator=PiPLSRegression(
+        n_components=1, predictor_rank=1, scale_x=False, scale_y=False,
+    ))
     for fitted in (search, pickle.loads(pickle.dumps(search))):
         actual = fitted.fit_selected(X, y, selection=selection)
         fitted_regression = actual.steps[-1][1] if pipeline else actual
@@ -132,7 +154,9 @@ def test_manual_refit_uses_fit_time_template(data, pipeline, refit):
         np.testing.assert_array_equal(actual.predict(X), expected)
         assert hasattr(actual, "steps") == pipeline
     search.fit(X, y)
-    actual = search.fit_selected(X, y, selection=search.select(n_components=1))
+    actual = search.fit_selected(X[:, :-1], y, selection=search.select(n_components=1))
+    assert actual.n_features_in_ == X.shape[1] - 1
+    assert search.n_features_in_ == X.shape[1]
     assert actual.scale_x is False
     assert actual.scale_y is False
     assert not hasattr(actual, "steps")
@@ -162,7 +186,7 @@ def test_predictive_availability_uses_fit_time_state(data, refit):
 
 def test_inverse_transform_uses_fitted_component_count(data):
     X, y = data
-    model = PiPLSRegression(n_components=1, rank_selection=FixedRank(3)).fit(X, y)
+    model = PiPLSRegression(n_components=1, predictor_rank=3).fit(X, y)
     scores = model.transform(X, y)
     expected = model.inverse_transform(*scores)
     model.set_params(n_components=2)

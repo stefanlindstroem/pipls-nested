@@ -6,7 +6,7 @@ statistical contracts remain on their canonical reference pages.
 ## I need to change scaling or response-subspace selection during search
 
 Configure those settings on the `PiPLSRegression` template passed as `estimator=` to
-`PiPLSSearchCV`. Search changes only `n_components` and `rank_selection`; the remaining template
+`PiPLSSearchCV`. Search changes only `n_components` and `predictor_rank`; the remaining template
 configuration is cloned into every candidate. With `estimator=None`, the ordinary
 `PiPLSRegression` defaults apply.
 
@@ -18,9 +18,11 @@ search. See [Pipelines and fold-local preprocessing](path_selection.md#pipelines
 
 ## A component count or predictor rank was not evaluated
 
-Inspect `search.component_path_.n_components` and, for one component count,
-`search.predictor_rank_profile(h).predictor_rank`. Candidate availability depends on fold-local
-sample counts and numerical ranks, configured bounds, and the predictor-rank policy. An explicit
+Inspect `search.component_path_.n_components` and, for integer-rank candidates,
+`search.predictor_rank_profile(h).predictor_rank`. For a data-dependent local policy, inspect
+`search.component_path_.split_predictor_ranks` instead; there is no integer-rank profile.
+Candidate availability depends on fold-local sample counts and numerical ranks, configured bounds,
+and the predictor-rank policy. An explicit
 component request must have at least one admissible predictor rank. See
 [Search domain](path_selection.md#search-bounds).
 
@@ -37,8 +39,9 @@ instead of recomputing it for each downstream output. See
 ## The path search has no admissible candidate
 
 Reduce the requested component count or predictor-rank range, provide more observations, remove
-redundant predictors, or review an explicit `max_rank`. With
-`EPVRank`, also review `samples_per_rank`. Specialized splitters can
+redundant predictors, or review an explicit `RankSearch.max_rank`. Data-dependent local policy
+ranks are raised to the component count, so their valid baseline ranks do not limit the
+component domain. Specialized splitters can
 reduce the smallest training-fold size or verified fold rank. See
 [Cross-validation protocols and metadata](path_selection.md#cross-validation-protocols-and-metadata).
 
@@ -56,7 +59,8 @@ component path. `MinimumCVMSE` applies its component-count tolerance rule to the
 CV-MSE values. Predictor-rank tolerance can already have retained a smaller rank than the exact
 conditional optimum, and a custom scorer need not have the same optimum as CV-MSE.
 
-Use `search.predictor_rank_profile(h)` for rank-level evidence. Fit the chosen row with
+Use `search.predictor_rank_profile(h)` for integer-rank evidence, or inspect realized split ranks
+for a data-dependent local policy. Fit the chosen row with
 `fit_selected()` and pass that model to native `cross_validate()` with `cv=search.cv_splits_`. See
 [Adaptive search and scoring](path_selection.md#scoring-and-conditioned-path-selection).
 
@@ -71,9 +75,9 @@ Pass `groups=` to `PiPLSSearchCV.fit(X, y, groups=...)`. Do not pass split metad
 Public fits reject nonfinite inputs, constant columns that make the requested model undefined,
 infeasible ranks, and numerical results that cannot be represented as finite `float64`. Exactly
 constant columns are centered to zero and assigned unit scales; they cannot increase predictor
-rank. Prediction diagnostics reject constant observed responses. A failed fit
-is transactional: partial fitted state and any earlier fitted model are removed. Correct the data or
-parameters and call `fit()` again.
+rank. Prediction diagnostics reject constant observed responses. A failed `fit()`
+removes partial fitted state and any earlier fitted model. In contrast, a failed `fit_selected()`
+leaves the fitted search unchanged. Correct the data or parameters before retrying.
 
 ## Inspection rejects an extreme derived quantity
 
@@ -85,8 +89,8 @@ contents.
 ## `PredictorRankSupportWarning` appears
 
 A direct fit warns when the observation count is small relative to the realized predictor
-rank. The warning does not change the model. Use a lower fixed rank or a more restrictive EPV
-rule, provide more observations, or use `PiPLSSearchCV` when CV-based rank selection is required.
+rank. The warning does not change the model. Use a lower prescribed rank, provide more
+observations, or use `PiPLSSearchCV` with a more restrictive rank policy.
 Explicit algebraically or numerically infeasible ranks remain errors. See
 [`PredictorRankSupportWarning`](api/regression.md#pipls.PredictorRankSupportWarning).
 

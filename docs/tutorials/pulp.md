@@ -28,7 +28,7 @@ python -m pip install ".[examples]"
 ```
 
 The example imports the estimators, repeated cross-validation, numerical inspection functions,
-Matplotlib, and a local predictor-label helper, then defines the output location and validation splitter:
+Matplotlib, and a response-$R^2$ plot-limit helper, then defines the output location and validation splitter:
 
 ```python
 --8<-- "examples/04_pulp_real_data.py:pulp-tutorial-setup"
@@ -67,7 +67,7 @@ checkout, wheel, or source distribution and applies no preprocessing.
 
 Evaluate all feasible predictor ranks and component counts with ten repetitions of five-fold
 CV. For each component count the search retains the best predictor rank under its default
-rank tolerance. No automatic final refit is requested.
+rank tolerance. The search records an automatic selection but does not refit it.
 
 ```python
 --8<-- "examples/04_pulp_real_data.py:pulp-exhaustive-search"
@@ -86,7 +86,7 @@ section produces the corresponding figure from the same numerical evidence:
 --8<-- "examples/04_pulp_real_data.py:plot-pulp-component-path"
 ```
 
-![Pulp component path before selection](../assets/generated/pulp/component_path.svg)
+![Pulp component path before manual selection](../assets/generated/pulp/component_path.svg)
 
 ## Choose a parsimonious model
 
@@ -155,6 +155,7 @@ See [Observed responses versus model outputs](../model_inspection.md#observed-ve
 ### Residuals versus nested CV-predicted responses
 
 This additional documentation illustration uses the same nested predictions as the showcase.
+The snippet is an excerpt from the documentation renderer, not a standalone plotting script.
 
 ```python
 --8<-- "tools/render_pulp_tutorial.py:render-pulp-residuals-vs-predicted"

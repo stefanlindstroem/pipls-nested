@@ -9,7 +9,7 @@ from sklearn.pipeline import make_pipeline
 from sklearn.preprocessing import StandardScaler
 
 from pipls import PiPLSRegression, PiPLSSearchCV
-from pipls.selection import BestScore, CVRank, EPVRank, FixedComponents, FixedRank, MinimumCVMSE
+from pipls.selection import BestScore, EPVRank, FixedComponents, FixedRank, MinimumCVMSE, RankSearch
 
 
 @pytest.fixture
@@ -25,14 +25,14 @@ def test_default_rules(data):
     assert isinstance(search.rank_selection_, EPVRank)
     assert isinstance(search.component_selection_, MinimumCVMSE)
     assert search.select() == search.select(component_selection=MinimumCVMSE())
-    assert search.fit_selected(X, y).predictor_rank_ == 5
+    assert search.fit_selected(X, y).predictor_rank_ == max(5, search.selection_.n_components)
 
 
 @pytest.mark.parametrize("pipeline", [False, True])
-@pytest.mark.parametrize("rule", [FixedRank(9), EPVRank(5), CVRank([4, 6, 9])])
+@pytest.mark.parametrize("rule", [FixedRank(9), EPVRank(5), RankSearch([4, 6, 9])])
 def test_search_override_and_refit(data, pipeline, rule):
     X, y = data
-    template = PiPLSRegression(n_components=1, rank_selection=FixedRank(3))
+    template = PiPLSRegression(n_components=1, predictor_rank=3)
     estimator = make_pipeline(StandardScaler(), template) if pipeline else template
     search = PiPLSSearchCV(
         estimator=estimator, rank_selection=rule,
@@ -43,14 +43,14 @@ def test_search_override_and_refit(data, pipeline, rule):
     assert selected.n_components == 2
     fitted = copied.fit_selected(X, y)
     terminal = fitted[-1] if pipeline else fitted
-    assert template.rank_selection.rank == 3
+    assert template.predictor_rank == 3
     assert not hasattr(template, "predictor_rank_")
     if isinstance(rule, EPVRank):
-        assert isinstance(terminal.rank_selection, EPVRank)
+        assert terminal.predictor_rank == 10
         assert terminal.predictor_rank_ == 10
         assert selected.split_predictor_ranks == (8,) * 5
     else:
-        assert isinstance(terminal.rank_selection, FixedRank)
+        assert terminal.predictor_rank == selected.predictor_rank
         assert terminal.predictor_rank_ == selected.predictor_rank
 
 
@@ -67,10 +67,10 @@ def test_configured_component_rule_dispatch(data):
     assert search.select() == search.select(component_selection=BestScore())
 
 
-def test_singleton_cv_rank_has_optimization_evidence(data):
+def test_singleton_rank_search_has_optimization_evidence(data):
     X, y = data
     search = PiPLSSearchCV(
-        rank_selection=CVRank([9]), component_selection=FixedComponents(2), cv=5
+        rank_selection=RankSearch([9]), component_selection=FixedComponents(2), cv=5
     ).fit(X, y)
     assert search.select().predictor_rank_policy == "cv"
     assert search.predictor_rank_profile(2).predictor_rank.tolist() == [9]
@@ -106,7 +106,7 @@ def test_integer_candidates_normalized_before_domain_resolution(data):
     ranks = [np.uint64(4), 2]
     counts = [np.uint64(2), 1]
     search = PiPLSSearchCV(
-        rank_selection=CVRank(ranks), component_selection=MinimumCVMSE(counts), cv=3
+        rank_selection=RankSearch(ranks), component_selection=MinimumCVMSE(counts), cv=3
     )
     assert search.rank_selection.candidates is ranks
     assert search.component_selection.candidates is counts
@@ -117,6 +117,6 @@ def test_integer_candidates_normalized_before_domain_resolution(data):
     assert counts == [2, 1]
     # Neither unsigned wrapping nor conversion overflow may admit an infeasible rank.
     for invalid in (np.uint64(2**64 - 1), 2**64 + 1):
-        search.set_params(rank_selection=CVRank([1, invalid]))
+        search.set_params(rank_selection=RankSearch([1, invalid]))
         with pytest.raises(ValueError, match=r"rank_selection.candidates values must lie in"):
             search.fit(X, y)

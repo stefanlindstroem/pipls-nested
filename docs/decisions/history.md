@@ -165,6 +165,23 @@ and computational-accounting contracts; [OOF diagnostics](../oof_diagnostics.md)
 selection-conditioned OOF contracts; symptom-oriented performance guidance is in
 [Troubleshooting](../troubleshooting.md).
 
+## Native validation and fixed-complexity regression
+
+The N-series moved outer fitting and splitting to scikit-learn and retained compact OOF evidence
+extraction. Subsequent cleanup removed randomized predictor SVD in favor of exact full thin SVD
+with bounded partition-local reuse. The L-series then moved all rank determination into search,
+requiring integer structural dimensions for direct regression, and introduced an extensible
+spectral local-policy interface. Ordinary CV of a selected regression now holds both integers
+fixed; nested CV of the search repeats the selection procedure. Prior migration checkpoints,
+measurements and qualification reports remain available in Git history rather than defining
+current API behavior.
+
+Current canonical records: [0008](0008-predictor-svd-policy.md),
+[0039](0039-fixed-estimator-path-search-boundary.md),
+[0166](0166-compositional-selection-and-nested-validation.md),
+[0167](0167-native-validation-and-report-construction.md) and
+[0168](0168-reference-implementation-cleanup.md).
+
 ## Retired experiments and one-off cleanups
 
 The removed benchmark layer, abandoned candidate datasets, temporary aliases, one-time navigation

@@ -20,15 +20,14 @@ midpoint bisection only after exact-reference refinement, to narrow an observed 
 
 ## Decision
 
-`PiPLSSearchCV.search_method` exposes two candidate-coverage policies:
+`RankSearch.search_method` exposes two candidate-coverage policies:
 
 - `"exhaustive"`: evaluate every admissible integer predictor rank;
 - `"adaptive"`: use deterministic logarithmic coarse-to-fine coverage and accept that the
   evaluated candidate set may be a subset of the exhaustive set.
 
-`predictor_rank_values="epv"` and one-element explicit sequences are separate fixed policies with
-one rank candidate per compatible component count. They are exhaustively covered when
-`search_method` is left at its default. Decision 0148 refines final retained-rank selection: exhaustive
+Local policies do not perform integer rank search. A singleton `RankSearch` domain retains
+rank-optimization evidence. Decision 0148 refines final retained-rank selection: exhaustive
 coverage retains the smallest qualifying admissible rank, while adaptive coverage additionally
 refines a tolerance boundary when needed before retaining the smallest qualifying evaluated rank.
 The public coverage values are `"adaptive"` and `"exhaustive"`; exhaustive is the default and no
@@ -39,7 +38,7 @@ aliases are retained for earlier pre-release spellings.
 For the interval
 
 \begin{equation}
-\{h, h+1, \ldots, r_{\pi,\max}\},
+\{h, h+1, \ldots, r_{\Pi,\mathrm{max}}\},
 \end{equation}
 
 adaptive search must:
@@ -95,6 +94,6 @@ full thin SVD under [Decision 0008](0008-predictor-svd-policy.md).
 ## Consequences for path analysis
 
 `PiPLSSearchCV` must reuse the same search-policy vocabulary. Its exhaustive policy searches the
-complete admissible triangular $(h,r_\pi)$ grid; its adaptive policy may reduce that grid while
+complete admissible triangular $(h,r_\Pi)$ grid; its adaptive policy may reduce that grid while
 reporting every evaluated pair and retaining identical fold-local preprocessing and scoring
 contracts.

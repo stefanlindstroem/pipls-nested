@@ -30,7 +30,7 @@ def _data(n_samples: int = 18) -> tuple[np.ndarray, np.ndarray]:
 def _fixed() -> PiPLSRegression:
     return PiPLSRegression(
         n_components=1,
-        rank_selection=FixedRank(2),
+        predictor_rank=2,
         scale_x=False,
         scale_y=False,
     )

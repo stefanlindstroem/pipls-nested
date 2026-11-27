@@ -39,10 +39,11 @@ Install the documentation dependencies and build or preview the site from a chec
 
 ```bash
 python -m pip install ".[docs]"
-make docs-figures
 make docs
-make docs-serve
 ```
+
+Alternatively, use `make docs-serve` to preview the site or `make docs-figures` to regenerate only
+the figures. Both site targets already regenerate the figures.
 
 The Home comparison and maintained tutorial figures are generated from repository calculations
 rather than committed image binaries. Their manifests record the inputs and selections needed to

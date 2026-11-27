@@ -18,7 +18,7 @@ from pipls import PiPLSRegression, PiPLSSearchCV
 from pipls.component_path import ComponentPath, Selection
 from pipls.decomposition import PiPLSDecomposition
 from pipls.metrics import neg_response_standardized_mse
-from pipls.selection import BestScore, CVRank, FixedComponents, FixedRank, MinimumCVMSE
+from pipls.selection import BestScore, FixedComponents, FixedRank, MinimumCVMSE, RankSearch
 
 
 def _data() -> tuple[np.ndarray, np.ndarray]:
@@ -31,7 +31,7 @@ def _data() -> tuple[np.ndarray, np.ndarray]:
 def _fixed_estimator() -> PiPLSRegression:
     return PiPLSRegression(
         n_components=2,
-        rank_selection=FixedRank(3),
+        predictor_rank=3,
         scale_x=False,
         scale_y=False,
     )
@@ -71,8 +71,8 @@ def test_fixed_estimator_interoperates_with_grid_search_for_explicit_pairs() -> 
     search = GridSearchCV(
         _fixed_estimator(),
         param_grid=[
-            {"n_components": [1], "rank_selection": [FixedRank(2)]},
-            {"n_components": [2], "rank_selection": [FixedRank(3)]},
+            {"n_components": [1], "predictor_rank": [2]},
+            {"n_components": [2], "predictor_rank": [3]},
         ],
         cv=3,
     ).fit(X, Y)
@@ -88,8 +88,8 @@ def test_grid_search_preserves_least_squares_response_subspace_configuration() -
     search = GridSearchCV(
         template,
         param_grid=[
-            {"n_components": [1], "rank_selection": [FixedRank(2)]},
-            {"n_components": [2], "rank_selection": [FixedRank(3)]},
+            {"n_components": [1], "predictor_rank": [2]},
+            {"n_components": [2], "predictor_rank": [3]},
         ],
         cv=3,
     ).fit(X, Y)
@@ -267,7 +267,7 @@ def test_pipeline_can_preserve_external_predictor_scaling_and_scale_responses() 
                 "regression",
                 PiPLSRegression(
                     n_components=2,
-                    rank_selection=FixedRank(3),
+                    predictor_rank=3,
                     scale_x=False,
                     scale_y=True,
                 ),
@@ -299,7 +299,7 @@ def test_minimum_cv_mse_tolerance_refit_preserves_pipeline_composition() -> None
     search = PiPLSSearchCV(
         estimator=pipeline,
         component_selection=MinimumCVMSE([1, 2, 3]),
-        rank_selection=CVRank([1, 2, 3, 4]),
+        rank_selection=RankSearch([1, 2, 3, 4]),
         cv=3,
         n_jobs=1,
     ).fit(X, Y)
@@ -374,7 +374,7 @@ def test_path_preserves_dataframe_columns_inside_pipeline_folds() -> None:
                 "regression",
                 PiPLSRegression(
                     n_components=2,
-                    rank_selection=FixedRank(3),
+                    predictor_rank=3,
                     scale_x=False,
                     scale_y=False,
                 ),
@@ -402,7 +402,7 @@ def test_path_preserves_dataframe_columns_inside_pipeline_folds() -> None:
     [
         PiPLSRegression(
             n_components=1,
-            rank_selection=FixedRank(1),
+            predictor_rank=1,
             scale_x=False,
             scale_y=False,
         ),
@@ -507,7 +507,7 @@ def test_path_cv_results_use_pipeline_independent_candidate_columns() -> None:
     search = PiPLSSearchCV(
         estimator=estimator,
         component_selection=MinimumCVMSE([1, 2]),
-        rank_selection=CVRank([1, 2, 3], max_rank=3),
+        rank_selection=RankSearch([1, 2, 3], max_rank=3),
         cv=3,
         n_jobs=1,
     ).fit(X, Y)
@@ -515,7 +515,8 @@ def test_path_cv_results_use_pipeline_independent_candidate_columns() -> None:
     expected_columns = {
         "n_components",
         "predictor_rank",
-        "epv_parameters",
+        "rank_policy_description",
+        "refit_predictor_rank",
         "params",
         "mean_test_score",
         "std_test_score",
@@ -572,7 +573,7 @@ def test_refitted_pipeline_exposes_only_pipeline_supported_transformations() -> 
 
 def test_search_general_sklearn_checks() -> None:
     search = PiPLSSearchCV(
-        rank_selection=CVRank(), component_selection=FixedComponents(1), cv=2, scoring="r2"
+        rank_selection=RankSearch(), component_selection=FixedComponents(1), cv=2, scoring="r2"
     )
     check_estimator(search)
 

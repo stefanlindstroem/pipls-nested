@@ -31,7 +31,7 @@ datasets and their provenance, see the [dataset guide](datasets.md).
    residual illustrations. The executable showcase renders only its representative figures.
 
 5. **`05_sugarcane_real_data.py` — regularize a spectral predictor subspace explicitly.** Resolve
-   $r_\Pi$ with fit-local EPV, select the component count automatically, inspect non-nested CV diagnostics,
+   $r_\Pi$ with fit-local EPV, select the component count automatically, inspect non-nested CV diagnostics at fixed dimensions,
    and interpret the retained wavelength directions on
    [Sugarcane](datasets.md#sugarcane-spectral-integration). See the
    [EPV policy](path_selection.md#epv-policy) and the distinct roles of

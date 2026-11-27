@@ -10,9 +10,9 @@
   raises `ValueError`.
 - Repeated or nearly repeated singular values identify subspaces, not stable signed basis columns.
   Compare projectors, principal angles, singular values, regression maps, or predictions.
-- Explicit invalid dimensions are errors and are never silently clamped. Automatic fit-local EPV
-  resolves its rank within the verified training-local feasibility bounds in Decision 0166;
-  it never reduces the prescribed component count.
+- Explicit invalid dimensions are errors and are never silently clamped. Search-owned local policies
+  resolve their rank within the verified training-local feasibility bounds in Decision 0166;
+  the search never reduces a prescribed component count.
 
 ## Private response-subspace factorization
 
@@ -36,11 +36,13 @@ remains the single rank-feasibility contract for `Z`; the response-subspace help
 second rank threshold.
 
 Under Decision 0168, exact predictor decomposition from feasibility preflight may be reused by
-bare regression candidates on the same training partition. The verified numerical rank and its
-full-spectrum tolerance are preserved; the basis is sliced at the candidate's realized rank.
-The response basis, regression map and final coupling are still constructed independently for
-each candidate. Pipelines and estimator subclasses retain ordinary
-fitting. Reuse is bounded, temporary and never shared across partitions or independent search fits.
+exact regression candidates on the same prepared training partition. The full singular spectrum,
+verified numerical rank and tolerance are preserved; the basis is sliced at the candidate's
+realized rank. The response basis, regression map and final coupling remain candidate-specific.
+Data-dependent local policies using standard pipelines retain the fitted preprocessing and its training output;
+regression subclasses retain public fitting. See Decision 0168 for the preparation boundary.
+Basis retention, including the eligible refit partition, is bounded, temporary and never shared
+across partitions or independent fits.
 
 ## Estimator preprocessing and finite behavior
 
@@ -83,20 +85,22 @@ the hard predictor-rank ceiling is
 min(p_min, n_train_min - 1, r_num_min)
 ```
 
-An explicit positive integer `max_rank` adds a user restriction by taking the minimum with
+An explicit positive integer `RankSearch.max_rank` adds a user restriction by taking the minimum with
 that hard ceiling. `max_rank=None` adds no statistical or heuristic cap.
 
-`CVRank()` uses the complete feasible integer domain. Its default exhaustive coverage evaluates
+`RankSearch()` uses the complete feasible integer domain. Its default exhaustive coverage evaluates
 every admissible pair; adaptive coverage may evaluate a deterministic subset. `FixedRank` prescribes
-one integer rank. Only `CVRank` carries predictor-rank optimization evidence, including for a
+one integer rank. Only `RankSearch` carries predictor-rank optimization evidence, including for a
 singleton candidate list.
 
-The default `EPVRank()` resolves rank per fit, with `samples_per_rank=10.0`. Values below 5
-remain legal (above 1) and emit `PredictorRankSupportWarning`. The per-fit formula is defined in
-[PiPLSRegression](../api/regression.md). Preflight uses the same nominal rank request as each fit,
-including its cap, and the corresponding verified rank. The common minimum is a component-domain
-bound, not an integer rank substituted into the candidate. The candidate cache uses `(h, None)`
-for EPV within that search; integer candidates use `(h, r)`. The evaluator records actual fitted
+The default search policy `EPVRank()` resolves rank per training partition, with
+`samples_per_rank=10.0`. Values below 5 remain legal (above 1) and emit
+`PredictorRankSupportWarning`. The per-fit formula is defined in
+[Path and selection](../path_selection.md#epv-policy). Preflight resolves the local policy
+from the prepared spectrum; candidate fitting uses the larger of the valid returned rank and
+$h$. The common hard rank bound limits the component domain. The adjustment itself is silent,
+including above the EPV heuristic cap; existing parameter warnings remain unchanged. The candidate cache uses `(h, None)`
+for data-dependent local policies within that search; integer candidates use `(h, r)`. The evaluator records actual fitted
 ranks for both. See the [public evidence contract](../path_selection.md#epv-policy).
 
 Candidate configurations satisfy `1 <= n_components <= min(n_targets, predictor_rank_)` in each
@@ -159,7 +163,7 @@ splits; no standard error is derived or exposed.
 ## Selection tolerances
 
 Predictor-rank and component-count tolerances are separate stages. Predictor-rank tolerances are
-configured on `PiPLSSearchCV` and act in configured-score units within each component count.
+configured on `RankSearch` and act in configured-score units within each component count.
 Component-count tolerances are configured by `MinimumCVMSE` and act on the conditioned path
 (or an explicitly selected subset of evaluated counts) in CV-MSE units. `fit_selected()` accepts
 only a resolved selection, or defaults to the stored `selection_`.
@@ -183,7 +187,7 @@ NaN, negative values, and negative infinity are invalid. Tolerances apply only t
 
 The component-count selection retains an unruled exact-minimum path row, resolved tolerances, and
 a derived effective threshold. Under Decision 0148, that reference row retains its own independent
-predictor-rank evidence. Direct component lookup and `best_score` have no component-count tolerance
+predictor-rank evidence. Direct component lookup and `BestScore` have no component-count tolerance
 provenance but still carry predictor-rank evidence for optimized policies. All provenance must remain
 exactly reproducible for full-data-refit compatibility validation.
 
@@ -192,8 +196,8 @@ exactly reproducible for full-data-refit compatibility validation.
 Native `cross_validate()` clones the estimator per split;
 `OOFReport.from_cv_results()` extracts evidence without refitting. Predictive searches repeat
 selection within each training partition; regression configurations do not. Passing the selected
-model and `cv=search.cv_splits_` explicitly reuses the original splits. Fit-local EPV is resolved
-again in each fit. See [OOF diagnostics](../oof_diagnostics.md) for the canonical report and metric
+model and `cv=search.cv_splits_` explicitly reuses the original splits with fixed integer
+complexity. Local rank policies are resolved again only when evaluating the search. See [OOF diagnostics](../oof_diagnostics.md) for the canonical report and metric
 contracts. Covered rows are finite; uncovered rows are NaN with zero count. Foldwise R2 is None
 for singleton folds; ordinary inner-search R2 scoring rejects singleton validation splits.
 

@@ -1,5 +1,7 @@
 """Native validation setup shared by scientific regression tests."""
 
+from dataclasses import asdict
+
 from sklearn import config_context
 from sklearn.base import clone
 from sklearn.model_selection import cross_validate
@@ -24,3 +26,14 @@ def native_report(estimator, X, y, *, cv, groups=None, n_jobs=None,
         results, X, y, cv=cv, groups=groups, return_estimator=return_estimator,
         repetition_ids=repetition_ids,
     )
+
+
+def assert_equivalent_selections(a, b):
+    """Separate fits have distinct origins but should agree scientifically."""
+    assert a.search_fit_id != b.search_fit_id
+    left, right = asdict(a), asdict(b)
+    for record in (left, right):
+        record.pop("search_fit_id")
+        if record["reference_minimum"] is not None:
+            record["reference_minimum"].pop("search_fit_id")
+    assert left == right

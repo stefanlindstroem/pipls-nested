@@ -25,10 +25,12 @@ datasets. Each reference dataset retains its own attribution and license notice;
 
 The companion article is the canonical citation for PiPLS:
 
-> Agrawal, V., Nilsson, F., and Lindström, S. B. (2026). Panoramic Partial Least Squares
+> Agrawal, V., Nilsson, F., and Lindström, S. B. (2027). Panoramic Partial Least Squares
 > (Π-PLS): A transparent and parsimonious multivariate regression model with paired latent
-> directions. *Computers & Chemical Engineering*, 109913.
+> directions. *Computers & Chemical Engineering*, **216**, 109913.
 > [https://doi.org/10.1016/j.compchemeng.2026.109913](https://doi.org/10.1016/j.compchemeng.2026.109913)
+
+The article was published online on 26 September 2026.
 
 The [theory overview](theory.md) summarizes the fixed mathematical construction from the
 companion article and distinguishes it from package-level preprocessing, search, and validation

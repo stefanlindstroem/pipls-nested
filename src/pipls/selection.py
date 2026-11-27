@@ -1,27 +1,31 @@
 """Configuration objects for predictor-rank and component selection.
 
-Rules are cloneable parameter containers. They do not fit models or retain
-selection evidence. FixedRank and EPVRank are usable in direct regression;
-all six rule objects are usable in PiPLSSearchCV.
+Rules are cloneable configurations; local rules also resolve a rank. They do not
+fit models or retain selection evidence. The rule objects are used by
+PiPLSSearchCV; PiPLSRegression accepts prescribed integer dimensions.
 """
 
 from __future__ import annotations
 
 from collections.abc import Sequence
+from dataclasses import dataclass
 from numbers import Real
-from typing import Any, Literal
+from typing import Any, Literal, Protocol
 
 import numpy as np
 from numpy.typing import NDArray
 from sklearn.base import BaseEstimator
 
-from ._core import _as_positive_int
+from ._core import FloatArray, _as_positive_int
 from ._model_selection import _as_positive_float, _epv_predictor_rank
+from ._result_validation import _read_only_float_array
 
 __all__ = [
+    "PredictorInfo",
+    "LocalRankPolicy",
     "FixedRank",
     "EPVRank",
-    "CVRank",
+    "RankSearch",
     "FixedComponents",
     "MinimumCVMSE",
     "BestScore",
@@ -99,24 +103,87 @@ def _validate_candidates(values: CandidateValues) -> None:
         raise ValueError("candidates must not contain duplicate values.")
 
 
+@dataclass(frozen=True, eq=False)
+class PredictorInfo:
+    """Spectral information from one centered, optionally scaled training block.
+
+    The full thin SVD spectrum is descending, including numerically zero values.
+    ``numerical_rank`` uses the verified full-spectrum tolerance. Singular values
+    are stored as a defensive, read-only float64 vector.
+    """
+
+    n_samples: int
+    n_features: int
+    singular_values: FloatArray
+    numerical_rank: int
+
+    def __post_init__(self) -> None:
+        object.__setattr__(
+            self, "singular_values",
+            _read_only_float_array(self.singular_values, name="singular_values"),
+        )
+
+    def __reduce__(self) -> tuple[type[PredictorInfo], tuple[object, ...]]:
+        """Reconstruct so unpickled singular values remain read-only."""
+        return type(self), (
+            self.n_samples, self.n_features, self.singular_values, self.numerical_rank,
+        )
+
+
+class LocalRankPolicy(Protocol):
+    """Resolve a positive integer rank from one training predictor spectrum.
+
+    Policies are deterministic, independently cloneable configurations. They must
+    not mutate their configuration or input during evaluation. The result must
+    not exceed the centered algebraic or verified numerical rank. The search raises
+    a valid data-dependent policy result to the component count when necessary.
+    """
+
+    def __call__(self, info: PredictorInfo, /) -> int: ...
+
+
+def _describe_local_rank_policy(policy: LocalRankPolicy) -> str:
+    """Describe a local policy without retaining its executable configuration."""
+    if type(policy) is EPVRank:
+        cap = None if policy.max_rank is None else int(policy.max_rank)
+        return f"EPVRank(samples_per_rank={float(policy.samples_per_rank)}, max_rank={cap})"
+    return str(getattr(policy, "__qualname__", type(policy).__qualname__))
+
+
 class FixedRank(BaseEstimator):  # type: ignore[misc]
     """Prescribe a positive integer predictor rank, without automatic clipping."""
 
     def __init__(self, rank: int) -> None:
         self.rank = rank
 
+    def __call__(self, info: PredictorInfo) -> int:
+        """Return the prescribed rank without clipping to the supplied spectrum."""
+        return _as_positive_int(self.rank, name="rank")
+
     def _validate(self) -> None:
         _as_positive_int(self.rank, name="rank")
 
 
 class EPVRank(BaseEstimator):  # type: ignore[misc]
-    """Configure fit-local EPV rank resolution, with an optional integer cap."""
+    """Configure fit-local EPV rank resolution, with an optional integer cap.
+
+    The cap applies to the heuristic rank; search raises that rank to the
+    component count when necessary.
+    """
 
     def __init__(
         self, samples_per_rank: float = 10.0, max_rank: int | None = None
     ) -> None:
         self.samples_per_rank = samples_per_rank
         self.max_rank = max_rank
+
+    def __call__(self, info: PredictorInfo) -> int:
+        """Resolve the EPV rank, including the verified numerical-rank cap."""
+        self._validate()
+        return min(
+            info.numerical_rank,
+            self._nominal_rank(n_samples=info.n_samples, n_features=info.n_features),
+        )
 
     def _validate(self) -> None:
         c = _as_positive_float(self.samples_per_rank, name="samples_per_rank")
@@ -125,24 +192,22 @@ class EPVRank(BaseEstimator):  # type: ignore[misc]
         if self.max_rank is not None:
             _as_positive_int(self.max_rank, name="max_rank")
 
-
-def _epv_rank_limit(rule: EPVRank, *, n_samples: int, n_features: int) -> int:
-    """Resolve the nominal, dimensionally feasible rank before numerical checks."""
-
-    rank = min(
-        n_samples - 1,
-        _epv_predictor_rank(
-            n_features=n_features,
-            n_samples=n_samples,
-            samples_per_rank=rule.samples_per_rank,
-        ),
-    )
-    if rule.max_rank is not None:
-        rank = min(rank, int(rule.max_rank))
-    return rank
+    def _nominal_rank(self, *, n_samples: int, n_features: int) -> int:
+        """Resolve the dimensional rank cap before the numerical-rank check."""
+        rank = min(
+            n_samples - 1,
+            _epv_predictor_rank(
+                n_features=n_features,
+                n_samples=n_samples,
+                samples_per_rank=self.samples_per_rank,
+            ),
+        )
+        if self.max_rank is not None:
+            rank = min(rank, int(self.max_rank))
+        return rank
 
 
-class CVRank(BaseEstimator):  # type: ignore[misc]
+class RankSearch(BaseEstimator):  # type: ignore[misc]
     """Configure integer predictor-rank search and score-based rank tolerances.
 
     ``candidates`` is "all" or a sequence of distinct positive integers.

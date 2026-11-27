@@ -9,8 +9,8 @@ from sklearn.model_selection import KFold, RepeatedKFold, TimeSeriesSplit
 from sklearn.pipeline import make_pipeline
 
 from pipls import PiPLSRegression, PiPLSSearchCV
-from pipls.selection import CVRank, EPVRank, FixedRank, MinimumCVMSE
-from tests.native_validation import native_report
+from pipls.selection import EPVRank, FixedRank, MinimumCVMSE, RankSearch
+from tests.native_validation import assert_equivalent_selections, native_report
 
 
 class SupervisedProjection(TransformerMixin, BaseEstimator):
@@ -39,14 +39,15 @@ def data():
 def search_for(rule, inner):
     return PiPLSSearchCV(
         estimator=make_pipeline(
-            SupervisedProjection(), PiPLSRegression(n_components=1, scale_x=False),
+            SupervisedProjection(),
+            PiPLSRegression(n_components=1, predictor_rank=1, scale_x=False),
         ),
         rank_selection=rule, component_selection=MinimumCVMSE(candidates=[1, 2]),
         cv=inner, n_jobs=1,
     )
 
 
-@pytest.mark.parametrize("rule", [FixedRank(3), EPVRank(5), CVRank([2, 3])])
+@pytest.mark.parametrize("rule", [FixedRank(3), EPVRank(5), RankSearch([2, 3])])
 def test_outer_holdout_perturbation_and_supervised_preprocessing(data, rule):
     X, y = data
     train, test = np.arange(29), np.arange(29, 37)
@@ -71,7 +72,7 @@ def test_outer_holdout_perturbation_and_supervised_preprocessing(data, rule):
         b = native_report(
             search, predictors, responses, cv=[(train, test)], return_estimator=True,
         ).fold_results[0]
-        assert a.selection == b.selection
+        assert_equivalent_selections(a.selection, b.selection)
         assert a.predictor_rank == b.predictor_rank
         np.testing.assert_array_equal(a.response_scale, b.response_scale)
         np.testing.assert_allclose(a.estimator.predict(X), b.estimator.predict(X))
@@ -89,7 +90,7 @@ def test_independent_candidate_grid_and_outer_reference(data, policy):
     X, y = data
     inner = KFold(3, shuffle=True, random_state=11)
     outer = KFold(3, shuffle=True, random_state=12)
-    rules = {"fixed": FixedRank(3), "epv": EPVRank(5), "cv": CVRank([2, 3])}
+    rules = {"fixed": FixedRank(3), "epv": EPVRank(5), "cv": RankSearch([2, 3])}
     search = PiPLSSearchCV(
         rank_selection=rules[policy], component_selection=MinimumCVMSE(candidates=[1, 2]),
         cv=inner,
@@ -105,7 +106,7 @@ def test_independent_candidate_grid_and_outer_reference(data, policy):
                 for ia, ib in inner.split(X[train]):
                     a, b = train[ia], train[ib]
                     rank = (len(a) + 4) // 5 if r is None else r
-                    model = PiPLSRegression(n_components=h, rank_selection=FixedRank(rank))
+                    model = PiPLSRegression(n_components=h, predictor_rank=rank)
                     model.fit(X[a], y[a])
                     residual = (y[b] - model.predict(X[b])) / y[a].std(axis=0, ddof=1)
                     losses.append(np.mean(residual**2))
@@ -121,7 +122,7 @@ def test_independent_candidate_grid_and_outer_reference(data, policy):
         h, r = ordered[0]
         rank = (len(train) + 4) // 5 if r is None else r
         assert (fold.n_components, fold.predictor_rank) == (h, rank)
-        model = PiPLSRegression(n_components=h, rank_selection=FixedRank(rank))
+        model = PiPLSRegression(n_components=h, predictor_rank=rank)
         model.fit(X[train], y[train])
         prediction = model.predict(X[test])
         np.testing.assert_allclose(fold.predictions, prediction)
@@ -161,7 +162,7 @@ def test_nested_parallel_retention_and_repeated_aggregation(data):
     np.testing.assert_allclose(restored.oof_predictions, b.oof_predictions)
     total = np.zeros_like(y)
     for f, g in zip(a.fold_results, b.fold_results, strict=True):
-        assert f.selection == g.selection
+        assert_equivalent_selections(f.selection, g.selection)
         np.testing.assert_allclose(f.predictions, g.predictions)
         assert g.estimator is None
         total[f.validation_indices] += f.predictions

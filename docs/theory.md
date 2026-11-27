@@ -13,7 +13,7 @@ The scientific source for the construction summarized on this page is the
 
 > Vishal Agrawal, Fritjof Nilsson, and Stefan B. Lindström, “Panoramic Partial Least Squares
 > (Π-PLS): A transparent and parsimonious multivariate regression model with paired latent
-> directions.” *Computers & Chemical Engineering*, 109913 (2026).
+> directions.” *Computers & Chemical Engineering*, **216**, 109913 (2027).
 > [https://doi.org/10.1016/j.compchemeng.2026.109913](https://doi.org/10.1016/j.compchemeng.2026.109913)
 
 The paper states the fixed mathematical core for centered predictor and response matrices,
@@ -77,8 +77,9 @@ The package uses the following terms for the fixed Π-PLS construction:
 | $\mathbf{X}\mathbf{P}$ | predictor scores |
 | $\mathbf{Y}\mathbf{Q}$ | response scores |
 | $(\mathbf{P}_{:k},D_k,\mathbf{Q}_{:k})$ | paired latent mode $k$ |
+| `predictor_rank` | prescribed retained predictor-subspace dimension $r_\Pi$ |
 | `predictor_rank_` | realized retained predictor-subspace dimension $r_\Pi$ |
-| `rank_selection` | rule configuring the retained predictor-subspace dimension |
+| `rank_selection` | search rule configuring the retained predictor-subspace dimension |
 | `n_components` | number of paired latent modes $h$ |
 
 The word *direction* is the mathematical term for columns of $\mathbf{P}$ and

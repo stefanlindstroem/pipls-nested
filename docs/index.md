@@ -1,18 +1,18 @@
 # Π-PLS documentation
 
 `pipls` is a Python package for the multivariate linear regression model panoramic partial least squares (Π-PLS), where Π stands for the Greek πανοραμικός (“panoramic”).
-For routine modeling, Π-PLS can be used much like ordinary PLS: choose a component count, fit
-and predict, inspect latent scores and loadings, examine regression coefficients, and assess
-observed responses versus fitted or predicted responses, and residuals. The package exposes those
-familiar PLS-family analysis quantities together with the additional Π-PLS-specific paired-direction
-factorization.
+Use [`PiPLSRegression`](api/regression.md) to fit prescribed component count $h$ and predictor rank
+$r_\Pi$. Use [`PiPLSSearchCV`](api/path.md) to select the component count under a local rank policy
+or to search both dimensions $(h,r_\Pi)$ with `RankSearch`. The component count can also be prescribed during
+rank search. The fitted regression supports the familiar PLS-family analysis workflow: prediction,
+latent scores and loadings, regression coefficients, and residual diagnostics, together with the
+Π-PLS-specific paired-direction factorization.
 
 ## Why use Π-PLS?
 
-In the problems examined in the [companion paper](citation.md#companion-paper), Π-PLS is
-reported to be comparably robust to ordinary PLS while matching or improving its predictive
-performance; the predictive improvement is substantial in some settings. These are empirical
-results which may not hold for every dataset.
+In the [companion paper](citation.md#companion-paper), Π-PLS often achieved competitive
+prediction with fewer components than ordinary PLS. It was not uniformly the lowest-error
+estimator, and the empirical results need not generalize to every dataset.
 
 **Fewer shared components can be sufficient.** For many datasets, including the
 [Pulp](datasets.md#pulp-real-data-integration) and
@@ -78,9 +78,10 @@ the same observations used to fit the final model. Study the complete [quick sta
 ## Choose a tutorial
 
 After the quick start, [Inspect and select with synthetic data](tutorials/synthetic.md) introduces
-the complete selection contract in a small deterministic problem: inspect the unselected component
-path, choose a paired-mode count and create one selection, inspect the selected path and conditional
-predictor rank, refit that exact row, and predict an independent test set.
+the complete selection contract in a small deterministic problem: inspect the component
+path before making a manual choice, choose a paired-mode count and create one selection, inspect
+the selected path and conditional predictor rank, refit that exact row, and predict an independent
+test set.
 
 Continue with [Pulp: a complete Π-PLS workflow](tutorials/pulp.md) for real-data loading,
 exhaustive search, manual component selection, nested CV assessment, separate final-model fitting, and representative interpretation of standard PLS-family plots and Π-PLS-specific plots.

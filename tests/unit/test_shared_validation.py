@@ -59,7 +59,7 @@ def test_group_and_observation_separation_are_independent():
 
 
 def test_pipeline_resolution_does_not_fit_or_clone():
-    model = PiPLSRegression(n_components=1)
+    model = PiPLSRegression(n_components=1, predictor_rank=1)
     pipeline = make_pipeline(StandardScaler(), make_pipeline(StandardScaler(), model))
     assert _terminal_pipeline_estimator(model) is model
     assert _terminal_pipeline_estimator(pipeline) is model

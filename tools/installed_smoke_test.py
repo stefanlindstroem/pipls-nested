@@ -11,7 +11,7 @@ import numpy as np
 import pipls
 from pipls import PiPLSRegression, PiPLSSearchCV
 from pipls.datasets import load_pulp, load_sugarcane, load_tobacco
-from pipls.selection import CVRank, EPVRank, FixedComponents, FixedRank
+from pipls.selection import EPVRank, FixedComponents, FixedRank, RankSearch
 
 
 def main() -> None:
@@ -36,7 +36,7 @@ def main() -> None:
     X = rng.normal(size=(12, 4))
     Y = np.column_stack((X[:, 0] + X[:, 1], X[:, 2] - X[:, 3]))
 
-    model = PiPLSRegression(n_components=1, rank_selection=FixedRank(2)).fit(X, Y)
+    model = PiPLSRegression(n_components=1, predictor_rank=2).fit(X, Y)
     if model.response_subspace != "cross_covariance":
         raise AssertionError(
             "Installed fixed estimator does not use cross-covariance response "
@@ -48,7 +48,7 @@ def main() -> None:
 
     least_squares_model = PiPLSRegression(
         n_components=1,
-        rank_selection=FixedRank(2),
+        predictor_rank=2,
         response_subspace="least_squares",
     ).fit(X, Y)
     least_squares_prediction = least_squares_model.predict(X[:2])
@@ -71,7 +71,7 @@ def main() -> None:
         component_selection=FixedComponents(1),
         cv=2,
         n_jobs=1,
-        rank_selection=CVRank(),
+        rank_selection=RankSearch(),
     ).fit(X, Y)
     if search.max_predictor_rank_ != 4 or not search.search_is_exhaustive_:
         raise AssertionError("Installed search did not resolve the full hard-feasible rank domain.")
@@ -94,7 +94,7 @@ def main() -> None:
     epv_selection = epv_search.select(n_components=1)
     if (
         epv_selection.predictor_rank is not None
-        or epv_selection.predictor_rank_policy != "epv"
+        or epv_selection.predictor_rank_policy != "local"
         or epv_selection.split_predictor_ranks != (1, 1)
         or epv_search.fit_selected(X, Y).predictor_rank_ != 2
     ):
@@ -103,7 +103,7 @@ def main() -> None:
     least_squares_search = PiPLSSearchCV(
         estimator=PiPLSRegression(
             n_components=1,
-            rank_selection=FixedRank(2),
+            predictor_rank=2,
             response_subspace="least_squares",
         ),
         component_selection=FixedComponents(1),

@@ -19,7 +19,7 @@ from sklearn.preprocessing import StandardScaler
 
 from pipls import PiPLSRegression, PiPLSSearchCV
 from pipls.metrics import neg_response_standardized_mse
-from pipls.selection import CVRank, EPVRank, FixedRank, MinimumCVMSE
+from pipls.selection import EPVRank, FixedRank, MinimumCVMSE, RankSearch
 
 
 @pytest.fixture
@@ -30,11 +30,11 @@ def data():
     return X, y
 
 
-@pytest.mark.parametrize("rule", [FixedRank(4), EPVRank(5), CVRank([3, 4])])
+@pytest.mark.parametrize("rule", [FixedRank(4), EPVRank(5), RankSearch([3, 4])])
 @pytest.mark.parametrize("pipeline", [False, True])
 def test_native_nested_cv_matches_reference(data, rule, pipeline):
     X, y = data
-    template = PiPLSRegression(n_components=1)
+    template = PiPLSRegression(n_components=1, predictor_rank=1)
     if pipeline:
         template = make_pipeline(StandardScaler(), template)
     search = PiPLSSearchCV(
