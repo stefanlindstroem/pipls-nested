@@ -10,18 +10,18 @@ import numpy as np
 from numpy.typing import ArrayLike, NDArray
 from sklearn.utils.validation import check_is_fitted
 
-from ._result_validation import _read_only_float_array, _read_only_int_array
+from ._result_validation import _as_real_float_array, _read_only_float_array, _read_only_int_array
 from .decomposition import PiPLSDecomposition
-from .metrics import _range_normalized_column_mean
+from .metrics import _as_2d_targets, _range_normalized_column_mean
 
 FloatArray = NDArray[np.float64]
 IntArray = NDArray[np.intp]
 PredictionKind: TypeAlias = Literal[
-    "fitted values",
-    "fixed-parameter OOF predictions",
-    "selection-conditioned OOF predictions",
-    "nested OOF predictions",
-    "external test predictions",
+    "fitted",
+    "fixed_oof",
+    "selection_conditioned_oof",
+    "nested_oof",
+    "external",
 ]
 """Provenance label attached to prediction diagnostics.
 
@@ -39,7 +39,7 @@ class _LatentStructureModel(Protocol):
     y_loadings_: ArrayLike
     coef_: ArrayLike
 
-    def fit(self, X: ArrayLike, y: ArrayLike) -> Any:
+    def fit(self, X: ArrayLike, y: ArrayLike) -> object:
         """Fit the estimator."""
 
 
@@ -54,11 +54,11 @@ class _ObservationModel(_LatentStructureModel, Protocol):
 
 
 _PREDICTION_KINDS: tuple[PredictionKind, ...] = (
-    "fitted values",
-    "fixed-parameter OOF predictions",
-    "selection-conditioned OOF predictions",
-    "nested OOF predictions",
-    "external test predictions",
+    "fitted",
+    "fixed_oof",
+    "selection_conditioned_oof",
+    "nested_oof",
+    "external",
 )
 _PREDICTION_KIND_SET = frozenset(_PREDICTION_KINDS)
 
@@ -535,10 +535,8 @@ def biplot_coordinates(
 def latent_structure(model: object) -> LatentStructure:
     r"""Return defensive copies of public fitted PLS-family arrays.
 
-    The function uses a structural fitted-model contract rather than a concrete
-    estimator class. Compatible fitted models expose ``x_scores_``,
-    ``x_loadings_``, ``y_loadings_``, and ``coef_`` with the usual PLS-family
-    orientations.
+    Compatible fitted models expose ``x_scores_``, ``x_loadings_``,
+    ``y_loadings_`` and ``coef_`` in standard PLS-family orientations.
 
     Parameters
     ----------
@@ -598,10 +596,8 @@ def observation_diagnostics(
 ) -> ObservationDiagnostics:
     r"""Return raw score-distance and X-reconstruction diagnostics.
 
-    The fitted training scores establish the score center and covariance. The
-    supplied observations are transformed with the fitted model, and the covariance
-    inverse is calculated with :func:`numpy.linalg.pinv`. No theoretical warning
-    limits are calculated.
+    Score distances use the training-score center and covariance pseudoinverse
+    (:func:`numpy.linalg.pinv`). No theoretical warning limits are calculated.
 
     Parameters
     ----------
@@ -719,12 +715,9 @@ def pipls_display_factors(
 ) -> PiPLSDisplayFactors:
     r"""Return copied Π-PLS factors with deterministic display signs.
 
-    By default, the first largest-magnitude entry of each predictor direction is
-    made nonnegative. When ``response_index`` is supplied, each component is
-    instead oriented so that the selected response-direction entry has the
-    requested nonnegative or nonpositive sign. An exactly zero selected entry
-    uses the default predictor-based sign for that component. The same sign is
-    applied to the paired predictor and response directions, preserving
+    Orient each component by its first largest-magnitude predictor entry
+    (nonnegative), or by the requested response entry and sign. A zero response
+    entry falls back to the predictor convention. Paired sign changes preserve
     $\mathbf{P}\mathbf{D}\mathbf{Q}^{\mathsf T}$.
 
     Parameters
@@ -823,8 +816,8 @@ def prediction_diagnostics(
         choices = ", ".join(repr(choice) for choice in _PREDICTION_KINDS)
         raise ValueError(f"prediction_kind must be one of {choices}.")
 
-    observed = _response_matrix(y_true, name="y_true")
-    predicted = _response_matrix(y_pred, name="y_pred")
+    observed = _as_2d_targets(y_true, name="y_true")
+    predicted = _as_2d_targets(y_pred, name="y_pred")
     if observed.shape != predicted.shape:
         raise ValueError(
             "y_true and y_pred must have identical shapes after response normalization: "
@@ -835,19 +828,6 @@ def prediction_diagnostics(
         predicted=predicted,
         prediction_kind=prediction_kind,
     )
-
-
-def _response_matrix(values: ArrayLike, *, name: str) -> FloatArray:
-    array = np.asarray(values, dtype=np.float64)
-    if array.ndim == 1:
-        array = array.reshape(-1, 1)
-    if array.ndim != 2:
-        raise ValueError(f"{name} must be one- or two-dimensional; got shape {array.shape}.")
-    if array.shape[0] == 0 or array.shape[1] == 0:
-        raise ValueError(f"{name} must contain at least one sample and one response.")
-    if not np.all(np.isfinite(array)):
-        raise ValueError(f"{name} must contain only finite values.")
-    return array
 
 
 def _require_fitted_model(
@@ -869,7 +849,7 @@ def _require_fitted_model(
 
 
 def _finite_matrix(values: ArrayLike, *, name: str) -> FloatArray:
-    array = np.asarray(values, dtype=np.float64)
+    array = _as_real_float_array(values, name=name)
     if array.ndim != 2:
         raise ValueError(f"{name} must be two-dimensional; got shape {array.shape}.")
     if array.shape[0] == 0 or array.shape[1] == 0:

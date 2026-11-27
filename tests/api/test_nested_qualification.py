@@ -84,12 +84,12 @@ def test_outer_holdout_perturbation_and_supervised_preprocessing(data, rule):
             assert not np.allclose(a.predictions, b.predictions)
 
 
-@pytest.mark.parametrize("policy", ["fixed", "epv", "optimized"])
+@pytest.mark.parametrize("policy", ["fixed", "epv", "cv"])
 def test_independent_candidate_grid_and_outer_reference(data, policy):
     X, y = data
     inner = KFold(3, shuffle=True, random_state=11)
     outer = KFold(3, shuffle=True, random_state=12)
-    rules = {"fixed": FixedRank(3), "epv": EPVRank(5), "optimized": CVRank([2, 3])}
+    rules = {"fixed": FixedRank(3), "epv": EPVRank(5), "cv": CVRank([2, 3])}
     search = PiPLSSearchCV(
         rank_selection=rules[policy], component_selection=MinimumCVMSE(candidates=[1, 2]),
         cv=inner,

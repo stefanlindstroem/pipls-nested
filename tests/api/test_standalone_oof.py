@@ -125,7 +125,7 @@ def test_reject_nonpredictive_and_externally_preprocessed_search(data):
     # so the report constructor itself rejects unsupported fitted objects.
     from sklearn.model_selection import cross_validate
 
-    from pipls.validation import PiPLSOOFReport
+    from pipls.validation import OOFReport
 
     for estimator, error, message in (
         (PiPLSSearchCV(refit=False), ValueError, "refit=True"),
@@ -137,4 +137,4 @@ def test_reject_nonpredictive_and_externally_preprocessed_search(data):
             return_estimator=True, return_indices=True, error_score="raise",
         )
         with pytest.raises(error, match=message):
-            PiPLSOOFReport.from_cv_results(results, X, y)
+            OOFReport.from_cv_results(results, X, y)

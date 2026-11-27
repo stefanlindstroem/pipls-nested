@@ -38,7 +38,7 @@ Use the following canonical terms:
 | $XP$ | predictor scores |
 | $YQ$ | response scores |
 | $(P_{:k},D_k,Q_{:k})$ | paired latent mode $k$ |
-| `predictor_rank` | retained predictor-subspace dimension $r_\pi$ |
+| `predictor_rank_` | realized retained predictor-subspace dimension $r_\Pi$ |
 | `n_components` | number of paired latent modes $h$ |
 
 “Direction” is the primary mathematical and explanatory term for columns of $P$ and $Q$. “Basis”
@@ -62,9 +62,10 @@ DQ^{\mathsf T}=(QD)^{\mathsf T}.
 \]
 
 The public API retains the familiar word `n_components`, but for Π-PLS it counts paired latent
-modes. It does not count predictor-SVD basis vectors or synthetic latent components. The public
-name `predictor_rank` denotes the dimension of the retained observed predictor subspace. Reserve
-“predictor signal rank” for synthetic truth where the noiseless generating rank is known.
+modes. It does not count predictor-SVD basis vectors or synthetic latent components. The
+fitted attribute `predictor_rank_` and evidence field `predictor_rank` denote the retained observed
+predictor-subspace dimension $r_\Pi$, matching the published paper; `rank_selection` configures
+the rule. Reserve “predictor signal rank” for synthetic truth where the noiseless generating rank is known.
 
 Recommended manuscript edits are:
 

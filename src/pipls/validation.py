@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any, cast
 
@@ -17,19 +17,21 @@ from sklearn.utils.validation import check_is_fitted
 from ._model_selection import CVSplit, _pooled_oof_r2
 from ._result_validation import (
     _as_index_array,
+    _as_real_float_array,
+    _encode_group_labels,
+    _normalize_cv_indices,
     _read_only_float_array,
     _read_only_int_array,
-    _validate_group_labels,
     _validate_partition_separation,
 )
 from ._sklearn_compat import _terminal_pipeline_estimator
-from .component_path import EPVParameters, PiPLSSelection
+from .component_path import EPVParameters, Selection
 from .metrics import _response_scale_for_scoring, _response_standardized_mse
 from .selection import EPVRank
 
 __all__ = [
-    "PiPLSFoldResult",
-    "PiPLSOOFReport",
+    "FoldResult",
+    "OOFReport",
 ]
 
 FloatArray = NDArray[np.float64]
@@ -37,7 +39,7 @@ IntArray = NDArray[np.intp]
 
 
 @dataclass(frozen=True)
-class PiPLSFoldResult:
+class FoldResult:
     """Evidence from one held-out fit, with indices in the input dataset's row order.
 
     Predictions preserve the dimensionality of the input responses. Response scales
@@ -58,7 +60,7 @@ class PiPLSFoldResult:
     epv_parameters: EPVParameters | None
     mse: float
     r2: float | None
-    selection: PiPLSSelection | None = None
+    selection: Selection | None = None
     inner_splits: tuple[CVSplit, ...] = ()
     estimator: Any = None
 
@@ -103,7 +105,7 @@ class PiPLSFoldResult:
             inner.append((a, b))
         object.__setattr__(self, "inner_splits", tuple(inner))
 
-    def __reduce__(self) -> tuple[type[PiPLSFoldResult], tuple[object, ...]]:
+    def __reduce__(self) -> tuple[type[FoldResult], tuple[object, ...]]:
         return (type(self), (
             self.train_indices, self.validation_indices, self.predictions,
             self.response_scale, self.n_components, self.predictor_rank,
@@ -113,9 +115,9 @@ class PiPLSFoldResult:
 
 
 def _aggregate_fold_predictions(
-    y: ArrayLike, folds: tuple[PiPLSFoldResult, ...],
+    y: ArrayLike, folds: tuple[FoldResult, ...],
 ) -> tuple[FloatArray, IntArray]:
-    """Derive ordered means and coverage from the individual prediction events."""
+    """Average held-out predictions and count coverage per observation."""
     targets = np.asarray(y)
     sums = np.zeros(targets.shape, dtype=np.float64)
     counts = np.zeros(targets.shape[0], dtype=np.intp)
@@ -123,17 +125,38 @@ def _aggregate_fold_predictions(
         indices = fold.validation_indices
         if np.any(indices >= counts.size) or fold.predictions.shape != sums[indices].shape:
             raise ValueError("Fold predictions do not align with input responses.")
-        sums[indices] += fold.predictions
+        with np.errstate(over="ignore", invalid="ignore"):
+            sums[indices] += fold.predictions
         counts[indices] += 1
     predictions = np.full(targets.shape, np.nan, dtype=np.float64)
     covered = counts > 0
     denominator = counts[covered] if targets.ndim == 1 else counts[covered, None]
     predictions[covered] = sums[covered] / denominator
+    failed = ~np.isfinite(predictions[covered])
+    if np.any(failed):
+        # Divide each contribution before summation to avoid overflow.
+        sums.fill(0.0)
+        with np.errstate(over="ignore", invalid="ignore"):
+            for fold in folds:
+                indices = fold.validation_indices
+                divisor = counts[indices] if targets.ndim == 1 else counts[indices, None]
+                sums[indices] += fold.predictions / divisor
+        predictions[covered] = np.where(failed, sums[covered], predictions[covered])
+        if not np.isfinite(predictions[covered]).all():
+            raise ValueError("OOF prediction averaging produced nonfinite values.")
     return predictions, counts
 
 
+def _finite_summary(operation: Callable[..., Any], values: ArrayLike, **kwargs: Any) -> float:
+    with np.errstate(over="ignore", invalid="ignore"):
+        result = float(operation(values, **kwargs))
+    if not np.isfinite(result):
+        raise ValueError("Fold summary calculation produced a nonfinite value.")
+    return result
+
+
 @dataclass(frozen=True)
-class PiPLSOOFReport:
+class OOFReport:
     """Immutable held-out evidence and derived OOF diagnostics.
 
     Fold scores refer to individual fits; pooled OOF R2 refers to averaged
@@ -141,7 +164,7 @@ class PiPLSOOFReport:
     identify complete partitions, not arbitrary blocks of folds.
     """
 
-    fold_results: tuple[PiPLSFoldResult, ...]
+    fold_results: tuple[FoldResult, ...]
     oof_predictions: FloatArray
     oof_prediction_counts: IntArray
     pooled_oof_r2: float | None = None
@@ -158,24 +181,25 @@ class PiPLSOOFReport:
         groups: ArrayLike | None = None,
         repetition_ids: Sequence[int] | None = None,
         return_estimator: bool = False,
-    ) -> PiPLSOOFReport:
+    ) -> OOFReport:
         """Construct evidence from sklearn cross_validate results without refitting.
 
         Require return_estimator=True and return_indices=True during execution.
         X and y must be the original data in their original row order. The caller
         is responsible for the provenance of the fitted estimators and indices.
+        Nested folds require matching search and fitted regression selection records.
         Scores are recomputed from predictions, independently of native scoring.
         cv supplies repetition metadata only; groups enables separation checks.
         Retained estimators, if requested, are references to mutable fitted objects.
         """
         X_indexable, y_indexable, groups_indexable = indexable(X, y, groups)
         x_array = np.asarray(X_indexable)
-        targets = np.asarray(y_indexable, dtype=np.float64)
+        targets = _as_real_float_array(y_indexable, name="y")
         if x_array.ndim != 2 or targets.ndim not in (1, 2):
             raise ValueError("X must be two-dimensional and y one- or two-dimensional.")
         if not targets.size or not np.isfinite(targets).all():
             raise ValueError("y must contain finite responses.")
-        group_array = _validate_group_labels(groups_indexable, n_samples=len(targets))
+        group_array = _encode_group_labels(groups_indexable, n_samples=len(targets))
         try:
             estimators = tuple(results["estimator"])
             trains = tuple(results["indices"]["train"])
@@ -187,8 +211,12 @@ class PiPLSOOFReport:
         folds = tuple(
             _extract_validation_fold(
                 estimator=estimator, X=X_indexable, y=y_indexable,
-                train=_as_index_array(train, name="training indices", n_samples=len(targets)),
-                validation=_as_index_array(test, name="test indices", n_samples=len(targets)),
+                train=_normalize_cv_indices(
+                    train, name="training indices", n_samples=len(targets),
+                ),
+                validation=_normalize_cv_indices(
+                    test, name="test indices", n_samples=len(targets),
+                ),
                 groups=group_array, return_estimator=return_estimator,
             )
             for estimator, train, test in zip(estimators, trains, tests, strict=True)
@@ -205,7 +233,7 @@ class PiPLSOOFReport:
             raise ValueError("At least one fold result is required.")
         if len({f.selection is not None for f in folds}) != 1:
             raise ValueError("Cannot mix nested and ordinary fold evidence.")
-        predictions = np.array(self.oof_predictions, dtype=np.float64, copy=True)
+        predictions = _as_real_float_array(self.oof_predictions, name="oof_predictions", copy=True)
         counts = _read_only_int_array(self.oof_prediction_counts, name="counts")
         if predictions.ndim not in (1, 2) or predictions.shape[0] != counts.size:
             raise ValueError("OOF predictions and counts must align.")
@@ -237,7 +265,7 @@ class PiPLSOOFReport:
                     raise ValueError("Each repetition must validate every observation once.")
             object.__setattr__(self, "repetition_ids", ids)
 
-    def __reduce__(self) -> tuple[type[PiPLSOOFReport], tuple[object, ...]]:
+    def __reduce__(self) -> tuple[type[OOFReport], tuple[object, ...]]:
         return (
             type(self),
             (
@@ -271,15 +299,15 @@ class PiPLSOOFReport:
 
     @property
     def mean_fold_mse(self) -> float:
-        return float(np.mean(self.fold_mse))
+        return _finite_summary(np.mean, self.fold_mse)
 
     @property
     def std_fold_mse(self) -> float:
-        return float(np.std(self.fold_mse))
+        return _finite_summary(np.std, self.fold_mse)
 
     @property
     def weighted_fold_mse(self) -> float:
-        return float(np.average(self.fold_mse, weights=self._fold_sizes()))
+        return _finite_summary(np.average, self.fold_mse, weights=self._fold_sizes())
 
     def _fold_sizes(self) -> list[int]:
         return [f.validation_indices.size for f in self.fold_results]
@@ -287,12 +315,12 @@ class PiPLSOOFReport:
     @property
     def mean_fold_r2(self) -> float | None:
         values = [v for v in self.fold_r2 if v is not None]
-        return float(np.mean(values)) if len(values) == len(self.fold_results) else None
+        return _finite_summary(np.mean, values) if len(values) == len(self.fold_results) else None
 
     @property
     def std_fold_r2(self) -> float | None:
         values = [v for v in self.fold_r2 if v is not None]
-        return float(np.std(values)) if len(values) == len(self.fold_results) else None
+        return _finite_summary(np.std, values) if len(values) == len(self.fold_results) else None
 
     @property
     def repetition_mse(self) -> tuple[float, ...] | None:
@@ -303,7 +331,7 @@ class PiPLSOOFReport:
         weights = np.asarray(self._fold_sizes())
         mse = self.fold_mse
         return tuple(
-            float(np.average(mse[ids == i], weights=weights[ids == i]))
+            _finite_summary(np.average, mse[ids == i], weights=weights[ids == i])
             for i in dict.fromkeys(self.repetition_ids)
         )
 
@@ -319,7 +347,9 @@ class PiPLSOOFReport:
                 if i == j
             ]
             defined = [v for v in values if v is not None]
-            result.append(float(np.mean(defined)) if len(defined) == len(values) else None)
+            result.append(
+                _finite_summary(np.mean, defined) if len(defined) == len(values) else None
+            )
         return tuple(result)
 
 
@@ -330,21 +360,21 @@ def _extract_validation_fold(
     y: ArrayLike,
     train: NDArray[np.intp],
     validation: NDArray[np.intp],
-    groups: NDArray[Any] | None,
+    groups: NDArray[np.intp] | None,
     return_estimator: bool,
-) -> PiPLSFoldResult:
+) -> FoldResult:
     """Extract scientific evidence from a fitted estimator; never fit or clone."""
     from .regression import PiPLSRegression
     from .search import PiPLSSearchCV
 
     _validate_partition_separation(train, validation, groups=groups)
     fitted = _terminal_pipeline_estimator(estimator)
-    selection: PiPLSSelection | None = None
+    selection: Selection | None = None
     inner_splits: tuple[CVSplit, ...] = ()
     if isinstance(fitted, PiPLSSearchCV):
         if isinstance(estimator, Pipeline):
             raise ValueError("Place preprocessing inside the search estimator template.")
-        if not fitted.refit:
+        if not fitted._refit_enabled():
             raise ValueError("OOF evaluation of a search requires refit=True.")
         check_is_fitted(fitted, attributes=["best_estimator_", "selection_"])
         selection = fitted.selection_
@@ -359,17 +389,19 @@ def _extract_validation_fold(
     if not isinstance(fitted, PiPLSRegression):
         raise TypeError("estimator must be a PiPLS regression or predictive search.")
     check_is_fitted(fitted, attributes=["predictor_rank_", "n_components_"])
+    if selection is not None and getattr(fitted, "selection_", None) != selection:
+        raise ValueError("Fitted regression does not retain the search selection provenance.")
     X_validation = _safe_indexing(X, validation)
     y_validation = _safe_indexing(y, validation)
-    prediction = np.asarray(estimator.predict(X_validation), dtype=np.float64)
-    scale = np.asarray(_response_scale_for_scoring(estimator), dtype=np.float64)
-    rule = fitted._resolved_rank_rule()
+    prediction = _as_real_float_array(estimator.predict(X_validation), name="predictions")
+    scale = _as_real_float_array(_response_scale_for_scoring(estimator), name="response_scale")
+    rule = fitted._fitted_rank_rule_
     epv_parameters = (
-        (float(rule.samples_per_rank), rule.max_predictor_rank)
+        (float(rule.samples_per_rank), rule.max_rank)
         if isinstance(rule, EPVRank) else None
     )
     r2 = None if validation.size < 2 else float(r2_score(y_validation, prediction))
-    return PiPLSFoldResult(
+    return FoldResult(
         train_indices=train, validation_indices=validation, predictions=prediction,
         response_scale=scale, n_components=int(fitted.n_components_),
         predictor_rank=int(fitted.predictor_rank_), epv_parameters=epv_parameters,
@@ -385,9 +417,10 @@ def _resolve_repetition_ids(
     if repetition_ids is not None:
         return tuple(repetition_ids)
     if type(cv) is RepeatedKFold:
-        n_repeats = cast(RepeatedKFold, cv).n_repeats
-        if n_repeats <= 0 or n_folds % n_repeats:
-            raise ValueError("Fold count must be divisible by a positive repetition count.")
+        repeated = cast(RepeatedKFold, cv)
+        n_repeats = repeated.n_repeats
+        if n_repeats <= 0 or n_folds != repeated.get_n_splits():
+            raise ValueError("Fold count must match the configured split and repetition count.")
         per_repeat = n_folds // n_repeats
         return tuple(i // per_repeat for i in range(n_folds))
     return None

@@ -77,6 +77,11 @@ class PiPLSDataset:
         object.__setattr__(self, "target_names", target_names)
         object.__setattr__(self, "metadata", metadata)
 
+    def __reduce__(self) -> tuple[type[PiPLSDataset], tuple[object, ...]]:
+        """Reconstruct through validation so unpickled arrays remain read-only."""
+
+        return (type(self), (self.X, self.Y, self.feature_names, self.target_names, self.metadata))
+
     @property
     def n_samples(self) -> int:
         """Number of aligned observations."""

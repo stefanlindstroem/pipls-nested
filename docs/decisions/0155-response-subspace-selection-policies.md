@@ -198,9 +198,8 @@ we have
 Therefore $\mathbf{C}_{\mathrm{LS}}$ can be obtained as the dominant right-singular subspace of
 $\mathbf{U}_{\mathbf{Z}}^{\mathsf T}\mathbf{Y}$ without forming a Gram-matrix pseudoinverse.
 
-Response-subspace selection remains exact for both policies. `svd_solver` continues to govern only
-the predictor decomposition that constructs $\mathbf{\Pi}$. A randomized predictor SVD must not
-silently make either response-subspace factorization randomized.
+Response-subspace selection remains exact for both policies. Predictor decomposition uses full
+thin SVD under [Decision 0008](0008-predictor-svd-policy.md).
 
 ### Keep response-subspace policy outside the search dimensions
 
@@ -235,9 +234,8 @@ The following reconciliations define their continuing scope:
 - Decision 0120 continues to define the companion-manuscript cross-covariance construction and its
   publication scope; Decision 0155 adds a software-only alternative without changing what the
   manuscript contains.
-- Decision 0008 continues to allow randomized decomposition only for the predictor basis. Its
-  exact response-side factorization contract applies to whichever response-subspace construction is
-  active.
+- Decision 0008 now requires full thin predictor SVD. Its exact response-side factorization
+  contract applies to whichever response-subspace construction is active.
 - Decision 0039 continues to separate fixed-estimator fitting from search ownership. The
   response-subspace policy belongs to the fixed estimator and is propagated, not optimized, by
   search.

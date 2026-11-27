@@ -6,7 +6,6 @@ import argparse
 import hashlib
 import json
 import runpy
-import shutil
 import sys
 from pathlib import Path
 
@@ -43,9 +42,7 @@ def render_synthetic_tutorial_assets(output_dir: Path = DEFAULT_OUTPUT_DIR) -> P
     """Generate the four synthetic tutorial figures and return the manifest path."""
 
     output_dir = output_dir.resolve()
-    if output_dir.exists():
-        shutil.rmtree(output_dir)
-    output_dir.mkdir(parents=True)
+    output_dir.mkdir(parents=True, exist_ok=True)
 
     example = runpy.run_path(
         str(REPOSITORY_ROOT / "examples" / "02_synthetic_path_selection.py"),

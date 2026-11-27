@@ -31,7 +31,7 @@ def _splits():
 @pytest.mark.parametrize("pipeline", [False, True])
 def test_epv_search_matches_independent_fold_fits(pipeline):
     X, y = _data()
-    regression = PiPLSRegression(n_components=1, rank_selection=EPVRank(5), random_state=0)
+    regression = PiPLSRegression(n_components=1, rank_selection=EPVRank(5))
     template = make_pipeline(StandardScaler(), regression) if pipeline else regression
     prefix = "piplsregression__" if pipeline else ""
     splits = _splits()
@@ -65,7 +65,7 @@ def test_epv_search_matches_independent_fold_fits(pipeline):
     terminal = model[-1] if pipeline else model
     assert terminal.predictor_rank_ == 10
     assert terminal.rank_selection.samples_per_rank == 5
-    assert model.selection_ is selection
+    assert terminal.selection_ is selection
     assert isinstance(regression.rank_selection, EPVRank)
     assert not hasattr(regression, "predictor_rank_")
 
@@ -170,14 +170,11 @@ def test_domain_accounts_for_refit_preprocessing(epv):
     assert not hasattr(search, "component_path_")
 
 
-@pytest.mark.parametrize("solver", ["full", "randomized", "auto"])
-def test_epv_fold_numerical_rank_is_not_frozen_at_common_minimum(solver):
+def test_epv_fold_numerical_rank_is_not_frozen_at_common_minimum():
     X, y = _data()
     X[:28, 2:] = X[:28, :1]
     search = PiPLSSearchCV(
-        estimator=PiPLSRegression(
-            n_components=1, rank_selection=EPVRank(5), svd_solver=solver, random_state=0
-        ),
+        estimator=PiPLSRegression(n_components=1, rank_selection=EPVRank(5)),
         cv=_splits(),
     ).fit(X, y)
     assert search.max_predictor_rank_ == 2

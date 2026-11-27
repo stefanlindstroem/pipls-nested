@@ -25,7 +25,9 @@ docstrings, and normative maintainer contracts:
   $d_{\mathrm{p}}$, $\boldsymbol{\Lambda}_{\mathrm{s}}$,
   $\mathbf{L}_{\mathrm{sp}}$, $\mathbf{U}_{\mathrm{X}}$, and $h_{\mathrm{max}}$;
 - mathematical indices and dimensions remain italic, for example $D_k$, $D_{kk}$, $P_{:k}$,
-  $s_i$, $r_\pi$, and $\mathbf{I}_p$;
+  $s_i$, $r_\Pi$, and $\mathbf{I}_p$;
+- use upper-case $r_\Pi$ and $\mathbf{E}_\Pi$ for the predictor-subspace rank and rotated
+  latent residual, following the published companion paper;
 - display mathematics in public Markdown and generated Markdown docstrings uses the supported
   equation environment rather than reStructuredText math directives.
 

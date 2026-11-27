@@ -1,6 +1,8 @@
 from __future__ import annotations
 
+import hashlib
 import io
+import json
 import tarfile
 from pathlib import Path
 
@@ -75,7 +77,8 @@ def test_safe_extract_sdist_returns_the_single_root(tmp_path: Path) -> None:
     source = safe_extract_sdist(artifact, tmp_path / "extracted")
 
     assert source == tmp_path / "extracted" / "pipls-1.2.3"
-    assert (source / "README.md").read_bytes() == b"Pi-PLS\n"
+    assert (source / "README.md").is_file()
+    assert (source / "src" / "pipls" / "__init__.py").is_file()
 
 
 def test_safe_extract_sdist_rejects_path_traversal(tmp_path: Path) -> None:
@@ -84,3 +87,59 @@ def test_safe_extract_sdist_rejects_path_traversal(tmp_path: Path) -> None:
 
     with pytest.raises(RuntimeError, match="Unsafe source-distribution member"):
         safe_extract_sdist(artifact, tmp_path / "extracted")
+
+
+def test_safe_extract_sdist_rejects_special_entries(tmp_path: Path) -> None:
+    for member_type in (tarfile.FIFOTYPE, tarfile.CHRTYPE, tarfile.BLKTYPE):
+        artifact = tmp_path / "pipls.tar.gz"
+        with tarfile.open(artifact, mode="w:gz") as archive:
+            info = tarfile.TarInfo("pipls-1.2.3/special")
+            info.type = member_type
+            archive.addfile(info)
+
+        destination = tmp_path / f"extracted-{member_type.decode()}"
+        with pytest.raises(RuntimeError, match="Unsupported source-distribution member type"):
+            safe_extract_sdist(artifact, destination)
+        assert not (destination / info.name).exists()
+
+
+def test_documentation_artifact_completeness(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.syspath_prepend(str(Path(__file__).resolve().parents[2] / "tools"))
+    from check_sdist_docs import _validate_generated_manifests, _validate_static_figures
+
+    svg_data = b'<svg xmlns="http://www.w3.org/2000/svg"/>'
+    generated = tmp_path / "docs" / "assets" / "generated"
+    record = {"filename": "figure.svg", "sha256": hashlib.sha256(svg_data).hexdigest()}
+    for group in ("home", "pulp", "quick_start", "synthetic"):
+        directory = generated / group
+        directory.mkdir(parents=True)
+        (directory / "figure.svg").write_bytes(svg_data)
+        (directory / "manifest.json").write_text(
+            json.dumps({"figures": [record]}),
+            encoding="utf-8",
+        )
+    _validate_generated_manifests(generated)
+    for manifest in generated.glob("*/manifest.json"):
+        content = manifest.read_bytes()
+        manifest.unlink()
+        with pytest.raises(RuntimeError, match="Missing documentation figure manifest"):
+            _validate_generated_manifests(generated)
+        manifest.write_bytes(content)
+
+    svg_dir = tmp_path / "docs" / "assets" / "figures"
+    tex_dir = tmp_path / "tools" / "figures"
+    svg_dir.mkdir(parents=True)
+    tex_dir.mkdir(parents=True)
+    for name in ("latent_geometry_generator", "pipls_model_overview"):
+        (svg_dir / f"{name}.svg").write_bytes(svg_data)
+        (tex_dir / f"{name}.tex").touch()
+    _validate_static_figures(tmp_path)
+    for path in (*svg_dir.glob("*.svg"), *tex_dir.glob("*.tex")):
+        content = path.read_bytes()
+        path.unlink()
+        with pytest.raises(RuntimeError, match="Missing .*standalone documentation figure"):
+            _validate_static_figures(tmp_path)
+        path.write_bytes(content)

@@ -7,7 +7,7 @@ from dataclasses import dataclass
 import numpy as np
 from numpy.typing import NDArray
 
-from ._core import PiPLSCoreResult, ResolvedSVDSolver
+from ._core import PiPLSCoreResult
 from ._result_validation import _read_only_float_array
 
 __all__ = [
@@ -35,23 +35,16 @@ class PiPLSDecomposition:
     response_directions : ndarray of shape (n_targets, n_components)
         Orthonormal response directions $\mathbf{Q}$.
     predictor_numerical_rank : int
-        Complete numerical predictor rank under full SVD, or a verified lower
-        bound under truncated randomized SVD.
-    predictor_numerical_rank_is_exact : bool
-        Whether ``predictor_numerical_rank`` is the complete numerical rank.
+        Complete numerical predictor rank.
     rank_tolerance : float
         Nonnegative tolerance used to classify retained predictor singular values.
-    predictor_svd_solver : {"full", "randomized"}
-        Predictor SVD implementation actually used.
     """
 
     predictor_directions: FloatArray
     dilation: FloatArray
     response_directions: FloatArray
     predictor_numerical_rank: int
-    predictor_numerical_rank_is_exact: bool
     rank_tolerance: float
-    predictor_svd_solver: ResolvedSVDSolver
 
     def __post_init__(self) -> None:
         """Store defensive read-only copies of the factor arrays."""
@@ -90,9 +83,7 @@ class PiPLSDecomposition:
                 self.dilation,
                 self.response_directions,
                 self.predictor_numerical_rank,
-                self.predictor_numerical_rank_is_exact,
                 self.rank_tolerance,
-                self.predictor_svd_solver,
             ),
         )
 
@@ -102,10 +93,8 @@ class PiPLSDecomposition:
             predictor_directions=result.P,
             dilation=np.diag(result.D),
             response_directions=result.Q,
-            predictor_numerical_rank=result.x_rank,
-            predictor_numerical_rank_is_exact=result.x_rank_is_exact,
+            predictor_numerical_rank=result.numerical_rank,
             rank_tolerance=result.rank_tolerance,
-            predictor_svd_solver=result.predictor_svd_solver,
         )
 
     @property

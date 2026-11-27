@@ -71,7 +71,9 @@ wrapping a search: learned preprocessing must be fitted inside the inner search.
 fitted search and regression only to extract evidence; predict through the complete fitted
 estimator. Retain the actual integer ranks, EPV configuration, inner selection and inner splits
 mapped from training-local indices to original rows. Validate containment and bounds before
-mapping. Preserve the current immutable defensive arrays and serialization contracts.
+mapping. Require the terminal fitted regression to retain a selection record equal to the
+search selection; independent refitting clears that record. Preserve the current immutable
+defensive arrays and serialization contracts.
 
 If `groups` is supplied, require one label per original row and check group disjointness for
 outer and mapped inner splits. Group metadata is routed during native execution, not by the
@@ -86,8 +88,8 @@ Preserve all fold metrics, weighted and unweighted means, descriptive population
 undefined R2, pooled R2 of averaged predictions, coverage counts and NaN for uncovered rows,
 and known repetition statistics as specified in Decision 0166. Explicit repetition IDs take
 precedence. Infer repetition membership only for the exact supported RepeatedKFold type when
-supplied as metadata, with a positive repetition count and divisible fold count; validate each
-claimed repetition as a complete partition. Do not guess membership from arbitrary split order.
+supplied as metadata, with a positive repetition count and an exact match to `get_n_splits()`;
+validate each claimed repetition as a complete partition. Do not guess membership from arbitrary split order.
 The caller is responsible for supplying repetition metadata from the actual execution.
 
 Nested versus ordinary remains an operation descriptor, not a claim of independent selection.

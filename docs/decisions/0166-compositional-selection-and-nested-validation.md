@@ -112,7 +112,11 @@ count. Clone the template without mutation. `predict` delegates to the refitted 
 `score` uses configured scoring. With `refit=False`, search evidence and selection remain
 available but predictive methods are unavailable. Fit failures and repeated fits must not leave
 stale fitted state. Manual `select` remains available; use `fit_selected` for explicit handoff,
-sharing automatic refit internals. Remove the old `refit()` method to free the constructor name.
+sharing automatic refit internals. Retain a private unfitted clone of the evaluated template for
+subsequent manual refitting. Constructor changes configure a future fit, while predictions,
+reconstruction and OOF rank evidence describe the existing fitted state. This preserves the
+configuration, not stochastic realizations or data identity. Remove the old `refit()` method to
+free the constructor name.
 Callable refit is deferred. Support the existing scorer and pipeline contracts, including
 response scales reached through `best_estimator_`.
 
@@ -198,7 +202,7 @@ remain assigned to the corresponding later patches.
 Direct `PiPLSRegression` accepts `rank_selection=FixedRank(...)` or `EPVRank(...)`, with
 `None` resolving to default EPV when no scalar rank is supplied. Fitted `predictor_rank_` and
 `n_components_` are integers. The predictor decomposition is reused for EPV resolution and
-regression; randomized SVD retains its existing verified-rank lower-bound semantics.
+regression; Decision 0008 now requires full-spectrum numerical rank verification.
 Explicit infeasible ranks and component counts raise, and direct fits retain the existing
 realized samples-per-rank warning. The old integer `predictor_rank` parameter is a temporary
 migration input, mutually exclusive with an explicit rule. The current search rejects explicit

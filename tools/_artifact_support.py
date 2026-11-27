@@ -55,7 +55,7 @@ def single_artifact(artifacts: Path, pattern: str, label: str) -> Path:
 
 
 def safe_extract_sdist(artifact: Path, destination: Path) -> Path:
-    """Extract one source distribution without accepting links or traversal."""
+    """Extract only files and directories within one source-distribution root."""
     destination.mkdir(parents=True, exist_ok=False)
     resolved_destination = destination.resolve()
 
@@ -80,6 +80,10 @@ def safe_extract_sdist(artifact: Path, destination: Path) -> Path:
             if member.issym() or member.islnk():
                 raise RuntimeError(
                     f"Source-distribution links are unsupported: {member.name}"
+                )
+            if not (member.isfile() or member.isdir()):
+                raise RuntimeError(
+                    f"Unsupported source-distribution member type: {member.name}"
                 )
             target = (destination / member_path).resolve()
             if not target.is_relative_to(resolved_destination):

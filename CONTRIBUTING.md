@@ -15,6 +15,15 @@ scientific or API implications can be reviewed. Pull requests for substantial ch
 to that issue or discussion. Small corrections, such as typo and broken-link fixes, may be submitted
 directly.
 
+## Distribution boundary
+
+The wheel contains the installable package and its reference datasets. The source distribution
+additionally includes the maintained examples, public documentation, rendering and distribution
+validation tools, citation information, changelog, and this guide. The test suite, maintainer
+contracts and decisions, compatibility constraints, CI configuration, and Git snapshot tooling
+remain checkout-only. Run full development and release qualification from a Git checkout; the
+source distribution supports installation, examples, and documentation builds.
+
 ## Development setup
 
 Create and activate a development environment from the repository root:
@@ -133,12 +142,49 @@ public guides, navigation, docstrings, or tutorial assets. `make docs-serve` ser
 `http://127.0.0.1:8000/` until stopped with `Ctrl+C`.
 
 Run `make docs-dist` when changing documentation packaging, documentation dependencies,
-`MANIFEST.in`, or the source-distribution documentation boundary.
+`MANIFEST.in`, or the source-distribution documentation boundary. It checks all four generated
+figure manifests and both committed standalone SVG diagrams and their TeX sources.
 
 Run `make build` for a quick artifact build when changing packaging, dependencies, included data,
 or public modules. Run `make dist-check` before submitting such a change. It builds the artifacts
 once, installs the wheel and source distribution into separate clean environments, and exercises
 the same installed-package smoke test outside the checkout.
+
+## Identifier conventions
+
+Follow scikit-learn names for equivalent estimator concepts, including `X`, `y`, constructor
+parameters and trailing underscores on fitted attributes. In the private numerical core, preserve
+mathematical notation (`X`, `Y`, `Pi`, `C`, `W`, `P`, `D`, `Q`, `Z`) where it matches the derivation.
+Elsewhere prefer concise descriptive identifiers, omitting qualifiers already supplied by context.
+Use the PiPLS prefix for estimators and method-specific decomposition, display and dataset types;
+use unprefixed names for selection, rank evidence, component paths and validation results.
+Distinguish retained predictor rank from numerical rank and component count. Use `rtol` and `atol`
+for numerical comparisons, not for public model-selection tolerances.
+
+Use `_validate_` for checks without a converted result, `_as_` for checked conversions,
+`_resolve_` for effective configuration or defaults, and `_require_` for necessary conditions.
+Prefer a more specific verb for other operations, such as `_encode_group_labels`.
+Use named constants for distinct numerical policies rather than repeating their literal thresholds.
+
+## Comments and docstrings
+
+Explain nonobvious decisions, numerical safeguards and scientific assumptions in short comments.
+Do not restate executable statements. Public docstrings retain parameters, defaults, shapes,
+returns and scientific contracts; private docstrings normally need only one sentence.
+Use brief workflow comments in examples and preserve tutorial snippet markers and technical
+coverage and typing directives. Keep extended rationale in the canonical guide or decision record.
+
+## Test design
+
+Test behavior through the relevant public interface or a focused numerical primitive. Do not
+assert the literal contents of source, documentation, configuration, metadata or generated
+files. Exercise file-producing tools through their success/failure behavior and generated artifact
+presence; inspect numerical and plotting results in memory. Preserve independent mathematical
+references, leakage checks and numerical invariants. Avoid redundant full fits, subprocesses and
+Cartesian parametrizations when one focused case exercises the same contract. Profile with
+`PYTHONPATH=src OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 python -m pytest --durations=20`.
+`make test` limits BLAS/OpenMP threads to one, like example execution; explicit joblib parallelism
+is still tested. Full real-data and documentation execution remain separate validation targets.
 
 ## Compatibility checks
 
@@ -151,8 +197,9 @@ make check
 ```
 
 The constraint file represents the minimum supported dependency lines; it is not an application
-lock file. CI separately exercises normal dependency resolution on every supported Python version
-and explicit latest-compatible upgrades on Python 3.14.
+lock file. CI separately exercises the minimum stack and every supported Python version with
+explicit runtime dependency upgrades within the declared ranges. The complete-example CI job
+installs the `examples` extra rather than the development toolchain.
 
 ## Documentation and examples
 
@@ -173,11 +220,8 @@ The two tutorial roles are fixed:
   nested CV diagnostics at the prescribed count, and final-model interpretation.
 
 Rendering follows one data-first rule: package code computes immutable numerical results, while
-numbered examples and tutorial renderers show ordinary Matplotlib construction directly. Keep
-`textalloc` optional and confined to annotated biplot label allocation after final axis configuration.
-Maintained examples and documentation renderers must remain executable when `textalloc` is absent;
-in that case they retain the original Matplotlib text positions. The shared annotation helper may own
-that optional label-allocation policy, but chart construction must remain in the example or renderer.
+numbered examples and tutorial renderers show ordinary Matplotlib construction directly. Annotate
+biplot predictor arrows at their endpoints using Matplotlib; do not add a label-allocation dependency.
 Do not add a replacement plotting submodule or hide chart construction in `examples/_support/`.
 The quick-start, synthetic and Pulp tutorial renderers execute the corresponding numbered
 example with an alternate output destination and SVG format. Keep those representative figures
@@ -206,10 +250,12 @@ Mathematical changes must update the relevant contracts in `docs/maintainers/` a
 tests.
 
 Do not commit generated result files without an explicit fixture decision. Generated example
-figures, tutorial assets, build artifacts, caches, and archive clutter are ignored. The committed
-standalone SVG diagrams under `docs/assets/figures/` are the narrow exception: keep their TeX
-sources under `tools/figures/` and regenerate them only through `make docs-static-figures`. Do not
-add datasets without verified redistribution and adaptation terms.
+figures, tutorial assets, build artifacts, caches, and archive clutter are ignored. `make clean`
+removes repository-generated files and caches without traversing root-level virtual environments.
+Tutorial renderers overwrite their named outputs but preserve unrelated files in the output directory.
+The committed standalone SVG diagrams under `docs/assets/figures/` are the narrow exception: keep
+their TeX sources under `tools/figures/` and regenerate them only through `make docs-static-figures`.
+Do not add datasets without verified redistribution and adaptation terms.
 
 ## Repository map
 
@@ -237,8 +283,9 @@ make dist-check
 
 The release version must agree in `pyproject.toml`, `src/pipls/__init__.py`, `CITATION.cff`, and the
 dated release heading in `CHANGELOG.md`. The preferred companion-article citation in
-`docs/citation.md` and `CITATION.cff` must also agree. The release-metadata tests enforce the
-machine-readable repository-facing identities.
+`docs/citation.md` and `CITATION.cff` must also agree. Review these identities, repository URLs,
+workflow permissions and packaged dataset provenance/integrity during release preparation;
+these are maintainer checks, not automated assertions about checked-in file contents.
 
 Push the release commit before tagging it and confirm that the GitHub Actions workflows pass and
 the GitHub Pages site renders correctly. Then create and push an annotated tag matching the package

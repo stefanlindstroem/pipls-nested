@@ -3,10 +3,10 @@
 This page covers common public-API failures and unexpected behavior. Detailed estimator and
 statistical contracts remain on their canonical reference pages.
 
-## I need to change scaling, response-subspace selection, or the SVD solver during search
+## I need to change scaling or response-subspace selection during search
 
 Configure those settings on the `PiPLSRegression` template passed as `estimator=` to
-`PiPLSSearchCV`. Search changes only `n_components` and `predictor_rank`; the remaining template
+`PiPLSSearchCV`. Search changes only `n_components` and `rank_selection`; the remaining template
 configuration is cloned into every candidate. With `estimator=None`, the ordinary
 `PiPLSRegression` defaults apply.
 
@@ -30,15 +30,14 @@ The dominant work is approximately the number of evaluated candidate pairs times
 materialized validation splits. Inspect `search.cv_results_["n_components"].size` and
 `search.n_splits_` before changing the protocol.
 
-Restricting candidates or repetitions changes the statistical evidence; randomized SVD changes the
-numerical route. `n_jobs` changes execution only, but can increase memory use. Reuse one OOF report
+Restricting candidates or repetitions changes the statistical evidence. `n_jobs` changes execution only, but can increase memory use. Reuse one OOF report
 instead of recomputing it for each downstream output. See
 [Computational consequences](path_selection.md#computational-consequences).
 
 ## The path search has no admissible candidate
 
 Reduce the requested component count or predictor-rank range, provide more observations, remove
-redundant predictors, or review an explicit `max_predictor_rank`. With
+redundant predictors, or review an explicit `max_rank`. With
 `EPVRank`, also review `samples_per_rank`. Specialized splitters can
 reduce the smallest training-fold size or verified fold rank. See
 [Cross-validation protocols and metadata](path_selection.md#cross-validation-protocols-and-metadata).
@@ -52,8 +51,8 @@ and fit again, or use `search.fit_selected(...)` to fit a manually selected mode
 
 ## The CV-MSE minimum, best candidate, and selected model disagree
 
-They need not coincide. `best_score` follows the configured score on the predictor-rank-conditioned
-component path. `minimum_cv_mse` applies its component-count tolerance rule to the component-path
+They need not coincide. `BestScore` follows the configured score on the predictor-rank-conditioned
+component path. `MinimumCVMSE` applies its component-count tolerance rule to the component-path
 CV-MSE values. Predictor-rank tolerance can already have retained a smaller rank than the exact
 conditional optimum, and a custom scorer need not have the same optimum as CV-MSE.
 
@@ -70,7 +69,9 @@ Pass `groups=` to `PiPLSSearchCV.fit(X, y, groups=...)`. Do not pass split metad
 ## Fitting rejects the data or leaves the estimator unfitted
 
 Public fits reject nonfinite inputs, constant columns that make the requested model undefined,
-infeasible ranks, and numerical results that cannot be represented as finite `float64`. A failed fit
+infeasible ranks, and numerical results that cannot be represented as finite `float64`. Exactly
+constant columns are centered to zero and assigned unit scales; they cannot increase predictor
+rank. Prediction diagnostics reject constant observed responses. A failed fit
 is transactional: partial fitted state and any earlier fitted model are removed. Correct the data or
 parameters and call `fit()` again.
 
@@ -92,8 +93,9 @@ Explicit algebraically or numerically infeasible ranks remain errors. See
 ## `copy=False` changed an input array
 
 `copy=False` permits in-place centering and scaling of independent writable arrays. Use the default
-`copy=True` when input preservation matters. Read-only arrays and overlapping predictor/response
-storage are copied internally when mutation would be unsafe.
+`copy=True` when input preservation matters. Dtype conversion to `float64` may require a copy
+even with `copy=False`. Read-only arrays and overlapping predictor/response storage are copied
+internally when mutation would be unsafe.
 
 ## An example cannot import Matplotlib
 
@@ -104,5 +106,4 @@ the example extra before running maintained plotting examples:
 python -m pip install ".[examples]"
 ```
 
-Examples render immutable inspection results with Matplotlib; optional label-placement behavior does
-not change the numerical results.
+Examples render immutable inspection results with Matplotlib.

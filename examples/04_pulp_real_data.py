@@ -6,16 +6,16 @@ from pathlib import Path
 import matplotlib.pyplot as plt
 import numpy as np
 from _support.metric_plotting import response_r2_ylim
-from _support.pulp_biplot import plot_pulp_biplot
 from matplotlib.axes import Axes
 from matplotlib.figure import Figure
+from matplotlib.patches import FancyArrowPatch
 from sklearn.model_selection import RepeatedKFold, cross_validate
 
 from pipls import PiPLSSearchCV
 from pipls.component_path import (
-    PiPLSComponentPath,
-    PiPLSPredictorRankProfile,
-    PiPLSSelection,
+    ComponentPath,
+    PredictorRankProfile,
+    Selection,
 )
 from pipls.datasets import load_pulp
 from pipls.inspection import (
@@ -29,7 +29,7 @@ from pipls.inspection import (
 )
 from pipls.metrics import neg_response_standardized_mse
 from pipls.selection import CVRank, FixedComponents
-from pipls.validation import PiPLSOOFReport
+from pipls.validation import OOFReport
 
 # The documentation renderer can override only the output location and format.
 ANALYSIS_DIR = globals().get(
@@ -55,25 +55,22 @@ search = PiPLSSearchCV(
 ).fit(X, Y)
 path = search.component_path_
 ANALYSIS_DIR.mkdir(parents=True, exist_ok=True)
-# Inspect the numerical path before making the manual choice. The figures below
-# visualize the same evidence; rerun with another count to explore alternatives.
+# Inspect the component path before choosing model complexity.
 print("Components | Standardized CV-MSE")
-for count, error in zip(path.n_components, path.cv_mse_mean, strict=True):
+for count, error in zip(path.n_components, path.mean_cv_mse, strict=True):
     print(f"{count:10d} | {error:.3f}")
 # --8<-- [end:pulp-exhaustive-search]
 
 # --8<-- [start:fit-pulp-model]
-# Inspect the path: the error decreases substantially up to three components,
-# and additional components do not improve it. Choose the count manually.
+# Select three components manually from the CV-MSE path.
 n_components = 3
 selection = search.select(n_components=n_components)
 rank_profile = search.predictor_rank_profile(n_components)
 # --8<-- [end:fit-pulp-model]
 
 # --8<-- [start:pulp-nested-assessment]
-# Repeat rank selection within each outer training partition, keeping the
-# manually chosen component count fixed. This does not validate the manual
-# choice independently if it was made using the complete dataset.
+# Repeat rank selection within each outer training fold.
+# Assessment is conditional on the component count chosen using all data.
 outer_cv = RepeatedKFold(n_splits=5, n_repeats=10, random_state=1)
 assessment = PiPLSSearchCV(
     cv=INNER_CV,
@@ -85,11 +82,12 @@ results = cross_validate(
     scoring=neg_response_standardized_mse,
     return_estimator=True, return_indices=True, error_score="raise",
 )
-mse = -results["test_score"]
-print(f"Nested CV-MSE: {mse.mean():.3f} +/- {mse.std():.3f}")
-report = PiPLSOOFReport.from_cv_results(results, X, Y, cv=outer_cv)
+report = OOFReport.from_cv_results(results, X, Y, cv=outer_cv)
 del results
-print(f"Nested CV-R2: {report.mean_fold_r2:.3f} +/- {report.std_fold_r2:.3f}")
+print(f"Nested rank selection at h={n_components}, chosen on all data")
+print("Mean +/- SD across outer folds:")
+print(f"Standardized CV-MSE: {report.mean_fold_mse:.3f} +/- {report.std_fold_mse:.3f}")
+print(f"CV-R2: {report.mean_fold_r2:.3f} +/- {report.std_fold_r2:.3f}")
 # For cheaper non-nested CV diagnostics, see Example 05 (Sugarcane).
 # --8<-- [end:pulp-nested-assessment]
 
@@ -97,7 +95,7 @@ print(f"Nested CV-R2: {report.mean_fold_r2:.3f} +/- {report.std_fold_r2:.3f}")
 oof_diagnostics = prediction_diagnostics(
     Y,
     report.oof_predictions,
-    prediction_kind="nested OOF predictions",
+    prediction_kind="nested_oof",
 )
 # --8<-- [end:pulp-oof-inspection-results]
 
@@ -120,7 +118,7 @@ print(
     f"predictor_rank={model.predictor_rank_}"
 )
 
-# Rendering is deliberately separate from the modeling workflow above.
+# Rendering helpers.
 
 
 def _save_figure(figure: Figure, path: Path) -> None:
@@ -219,24 +217,24 @@ def _render_search_domain(
 
 # --8<-- [start:define-pulp-component-path-plotter]
 def _plot_component_path(
-    component_path: PiPLSComponentPath,
+    component_path: ComponentPath,
     *,
-    selection: PiPLSSelection | None,
+    selection: Selection | None,
     title: str,
     output_path: Path,
 ) -> None:
     figure, axis = plt.subplots(figsize=(7.4, 4.8), layout="constrained")
     axis.errorbar(
         component_path.n_components,
-        component_path.cv_mse_mean,
-        yerr=component_path.cv_mse_std,
+        component_path.mean_cv_mse,
+        yerr=component_path.std_cv_mse,
         fmt="o-",
         capsize=4,
     )
     if selection is not None:
         axis.scatter(
             [selection.n_components],
-            [selection.cv_mse_mean],
+            [selection.mean_cv_mse],
             marker="D",
             color="tab:orange",
             s=70,
@@ -248,7 +246,7 @@ def _plot_component_path(
     axis.set_xlabel("Number of components")
     axis.set_ylabel("Standardized CV-MSE (±1 SD)")
     axis.set_xticks(component_path.n_components)
-    upper = float(np.max(component_path.cv_mse_mean + component_path.cv_mse_std))
+    upper = float(np.max(component_path.mean_cv_mse + component_path.std_cv_mse))
     axis.set_ylim(0.0, max(1.0, 1.05 * upper))
     axis.grid(axis="y", alpha=0.25)
     _save_figure(figure, output_path)
@@ -258,21 +256,21 @@ def _plot_component_path(
 
 
 def _render_predictor_rank_profile(
-    profile: PiPLSPredictorRankProfile,
+    profile: PredictorRankProfile,
     *,
     output_path: Path,
 ) -> None:
     figure, axis = plt.subplots(figsize=(7.4, 4.8), layout="constrained")
     axis.errorbar(
         profile.predictor_rank,
-        profile.cv_mse_mean,
-        yerr=profile.cv_mse_std,
+        profile.mean_cv_mse,
+        yerr=profile.std_cv_mse,
         fmt="o-",
         capsize=4,
     )
     axis.scatter(
         [profile.selection.predictor_rank],
-        [profile.selection.cv_mse_mean],
+        [profile.selection.mean_cv_mse],
         marker="D",
         color="tab:orange",
         s=70,
@@ -286,7 +284,7 @@ def _render_predictor_rank_profile(
     axis.set_xlabel("Predictor rank")
     axis.set_ylabel("Standardized CV-MSE (±1 SD)")
     axis.set_xticks(profile.predictor_rank)
-    upper = float(np.max(profile.cv_mse_mean + profile.cv_mse_std))
+    upper = float(np.max(profile.mean_cv_mse + profile.std_cv_mse))
     axis.set_ylim(0.0, max(1.0, 1.05 * upper))
     axis.grid(axis="y", alpha=0.25)
     axis.legend()
@@ -302,12 +300,35 @@ def _render_biplot(
     figure, axis = plt.subplots(figsize=(9.0, 7.0), layout="constrained")
     # --8<-- [start:render-pulp-biplot]
     biplot = biplot_coordinates(structure, components=(0, 1))
-    plot_pulp_biplot(
-        axis,
-        biplot,
-        predictor_names=predictor_names,
-        title=r"Pulp $\Pi$-PLS score-loading biplot",
-    )
+    sample_xy = biplot.sample_coordinates
+    predictor_xy = biplot.predictor_coordinates
+    axis.scatter(sample_xy[:, 0], sample_xy[:, 1], alpha=0.75, label="Samples")
+    for endpoint, name in zip(predictor_xy, predictor_names, strict=True):
+        axis.add_patch(
+            FancyArrowPatch(
+                (0.0, 0.0),
+                (float(endpoint[0]), float(endpoint[1])),
+                arrowstyle="->",
+                mutation_scale=10.0,
+                linewidth=1.0,
+            )
+        )
+        axis.annotate(
+            name,
+            (float(endpoint[0]), float(endpoint[1])),
+            xytext=(3, 3),
+            textcoords="offset points",
+            fontsize=9,
+        )
+    first, second = biplot.component_indices
+    axis.axhline(0.0, linewidth=0.8, linestyle="--", color="0.45")
+    axis.axvline(0.0, linewidth=0.8, linestyle="--", color="0.45")
+    axis.set_xlabel(f"Balanced component {first + 1}")
+    axis.set_ylabel(f"Balanced component {second + 1}")
+    axis.set_title(r"Pulp $\Pi$-PLS score-loading biplot")
+    axis.set_aspect("equal", adjustable="datalim")
+    axis.margins(0.1)
+    axis.legend()
     # --8<-- [end:render-pulp-biplot]
     _save_figure(figure, output_path)
 
@@ -316,15 +337,15 @@ def _render_predictor_directions(
     factors: PiPLSDisplayFactors,
     *,
     predictor_names: tuple[str, ...],
-    n_components: int,
     output_path: Path,
 ) -> None:
     # --8<-- [start:render-pulp-predictor-directions]
     figure, axis = plt.subplots(figsize=(10.0, 5.4), layout="constrained")
     predictor_positions = np.arange(len(predictor_names))
+    n_components = factors.n_components
     predictor_width = 0.8 / n_components
-    for series, component in enumerate(range(n_components)):
-        offset = (series - (n_components - 1) / 2.0) * predictor_width
+    for component in range(n_components):
+        offset = (component - (n_components - 1) / 2.0) * predictor_width
         axis.bar(
             predictor_positions + offset,
             factors.predictor_directions[:, component],
@@ -348,15 +369,15 @@ def _render_weighted_response_directions(
     factors: PiPLSDisplayFactors,
     *,
     response_names: tuple[str, ...],
-    n_components: int,
     output_path: Path,
 ) -> None:
     # --8<-- [start:render-pulp-weighted-response-directions]
     figure, axis = plt.subplots(figsize=(8.2, 5.4), layout="constrained")
     response_positions = np.arange(len(response_names))
+    n_components = factors.n_components
     response_width = 0.8 / n_components
-    for series, component in enumerate(range(n_components)):
-        offset = (series - (n_components - 1) / 2.0) * response_width
+    for component in range(n_components):
+        offset = (component - (n_components - 1) / 2.0) * response_width
         axis.bar(
             response_positions + offset,
             factors.weighted_response_directions[:, component],
@@ -407,7 +428,10 @@ def _render_observed_vs_predicted(
     axis.set_aspect("equal", adjustable="box")
     axis.set_xlabel("Observed response (standardized)")
     axis.set_ylabel("Nested CV-predicted response (standardized)")
-    axis.set_title(r"Pulp $\Pi$-PLS — Nested CV predictions")
+    axis.set_title(
+        r"Pulp $\Pi$-PLS — Nested CV predictions"
+        "\nAveraged OOF; component count chosen on all data"
+    )
     axis.legend(title="Response", fontsize="small", ncols=2)
     # --8<-- [end:render-pulp-observed-vs-predicted]
     _save_figure(figure, output_path)
@@ -429,7 +453,10 @@ def _render_oof_response_r2(
     axis.set_xlabel("Response")
     axis.set_ylabel(r"Response-wise Nested CV $R^2$")
     axis.set_ylim(*response_r2_ylim(diagnostics.response_r2))
-    axis.set_title(r"Pulp $\Pi$-PLS — Nested CV predictions")
+    axis.set_title(
+        r"Pulp $\Pi$-PLS — Nested CV predictions"
+        "\nAveraged OOF; component count chosen on all data"
+    )
     axis.tick_params(axis="x", labelrotation=45)
     for label in axis.get_xticklabels():
         label.set_horizontalalignment("right")
@@ -466,11 +493,11 @@ _render_biplot(
     output_path=ANALYSIS_DIR / f"biplot{FIGURE_SUFFIX}",
 )
 _render_predictor_directions(
-    factors, predictor_names=predictor_names, n_components=n_components,
+    factors, predictor_names=predictor_names,
     output_path=ANALYSIS_DIR / f"predictor_directions{FIGURE_SUFFIX}",
 )
 _render_weighted_response_directions(
-    factors, response_names=response_names, n_components=n_components,
+    factors, response_names=response_names,
     output_path=ANALYSIS_DIR / f"weighted_response_directions{FIGURE_SUFFIX}",
 )
 print(f"Wrote figures to {ANALYSIS_DIR}")

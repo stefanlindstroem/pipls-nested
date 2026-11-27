@@ -89,10 +89,8 @@ selection agree on representative synthetic and publication datasets.
 
 ## Separate numerical policy
 
-Randomized SVD is not implicit in `search_method="adaptive"`. `search_method` controls predictor-
-rank candidate coverage, while `svd_solver` independently controls the predictor decomposition
-through `"full"`, `"randomized"`, or `"auto"`. This separation lets users distinguish incomplete
-candidate coverage from approximate linear algebra.
+`search_method="adaptive"` controls predictor-rank candidate coverage only. All candidates use
+full thin SVD under [Decision 0008](0008-predictor-svd-policy.md).
 
 ## Consequences for path analysis
 

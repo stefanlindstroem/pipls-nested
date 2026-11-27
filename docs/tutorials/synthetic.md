@@ -7,7 +7,7 @@ the validation evidence before choosing a component count, creates one explicit 
 
 For programming use, the main complexity parameter is `n_components`, denoted by $h$. The
 **component path** records cross-validated prediction error as $h$ varies, with predictor rank
-$r_\pi$ resolved internally at each $h$. See
+$r_\Pi$ resolved internally at each $h$. See
 [Interpretation of the ranks](../theory.md#interpretation-of-the-ranks).
 
 The workflow is to generate synthetic data, split its rows into training and test blocks, fit the
@@ -74,7 +74,7 @@ Fit the component search just as you would fit a PLS component search:
 ```
 
 `n_components` is the quantity displayed on the component path. The conditionally resolved
-predictor rank $r_\pi$ is already incorporated into each row; it can be inspected later under
+predictor rank $r_\Pi$ is already incorporated into each row; it can be inspected later under
 [Optional: inspect the conditional predictor-rank profile](#inspect-conditional-predictor-rank-profile).
 
 At this stage the search owns validation evidence. It has not selected a component count or fitted
@@ -133,7 +133,7 @@ The same `path` object is reused for the selected presentation:
 --8<-- "examples/02_synthetic_path_selection.py:inspect-synthetic-selected-evidence"
 ```
 
-`selection` is the complete immutable row $[h,r_\pi(h)]$, where $r_\pi(h)$ is the predictor rank
+`selection` is the complete immutable row $[h,r_\Pi(h)]$, where $r_\Pi(h)$ is the predictor rank
 already resolved by the fitted search. The selection will be passed unchanged to `fit_selected()` if the
 evidence is accepted.
 
@@ -167,7 +167,7 @@ selection rule and [Predictor-rank policies](../path_selection.md#predictor-rank
 search configurations.
 
 The selected path and optional rank profile are the model-selection evidence in this workflow.
-If they make the choice unsatisfactory, revise `CHOSEN_N_COMPONENTS` and create a new selection.
+If they make the choice unsatisfactory, revise `n_components` and create a new selection.
 Once accepted, keep that immutable selection fixed for final refitting and any later
 selection-conditioned CV diagnosis.
 

@@ -43,8 +43,8 @@ def _fitted_model(kind: ModelKind) -> tuple[Any, np.ndarray]:
         model = PiPLSRegression(
             n_components=3,
             rank_selection=FixedRank(5),
-            scale=True,
-            svd_solver="full",
+            scale_x=True,
+            scale_y=True,
         ).fit(X, Y)
     return model, X
 
@@ -124,7 +124,6 @@ def test_latent_structure_supports_one_response(kind: ModelKind) -> None:
         model = PiPLSRegression(
             n_components=1,
             rank_selection=FixedRank(3),
-            svd_solver="full",
         ).fit(X, y)
 
     structure = latent_structure(model)
@@ -141,6 +140,9 @@ def test_latent_structure_rejects_nonfinite_fitted_arrays(kind: ModelKind) -> No
 
     with pytest.raises(ValueError, match="finite values"):
         latent_structure(model)
+    model.x_scores_ = np.ones_like(model.x_scores_, dtype=complex)
+    with pytest.raises(ValueError, match="x_scores_.*real-valued"):
+        latent_structure(model)
 
 
 @pytest.mark.parametrize("kind", ["pls", "pipls"])
@@ -148,6 +150,8 @@ def test_observation_diagnostics_match_public_method_calculation(kind: ModelKind
     model, X = _fitted_model(kind)
 
     diagnostics = observation_diagnostics(model, X)
+    with pytest.raises(ValueError, match="X.*real-valued"):
+        observation_diagnostics(model, X + 1j)
 
     training_scores = model.x_scores_
     center = np.mean(training_scores, axis=0)

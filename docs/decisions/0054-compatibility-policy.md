@@ -26,13 +26,11 @@ possible nor necessary.
 - Record the minimum tested dependency lines in `constraints/minimum.txt`: NumPy 1.26,
   scikit-learn 1.4, and joblib 1.2.
 - Test that minimum combination on Python 3.10.
-- Test Python 3.10 through 3.14 with normal dependency resolution rather than attempting every
-  interpreter/dependency combination.
+- Test Python 3.10 through 3.14 with explicit upgrades of the runtime dependencies within the
+  declared ranges, rather than attempting every interpreter/dependency combination.
 - Treat the constraint file as a maintainer test input, not as an application lock file or an
   installation recommendation for users.
 - Keep optional dependency ranges separate from the core runtime compatibility claim.
-- Exercise three explicit CI responsibilities: the Python 3.10 minimum stack, normal dependency
-  resolution on every supported Python version, and latest-compatible upgrades on Python 3.14.
 - Print resolved Python and runtime dependency versions in compatibility jobs.
 - Build release artifacts once, then validate clean wheel and source-distribution installations in
   isolated environments with the same public smoke contract.
@@ -44,6 +42,7 @@ coherent support policy. The lower bounds are executable rather than aspirationa
 is included in the supported matrix. New compatible minor dependency releases remain installable,
 while unreviewed major releases are excluded until the project deliberately expands its range.
 
-The compatibility matrix remains intentionally small and separates minimum, supported-Python, and
-latest-compatible responsibilities. Clean installed wheel and source-distribution validation is
-part of the same release-compatibility boundary rather than an editable-checkout substitute.
+The compatibility matrix remains intentionally small: one minimum-stack job and one job per
+supported Python version using latest-compatible dependency resolution. Python 3.14 no longer
+needs a separate latest-dependency job. Clean installed wheel and source-distribution validation
+is part of the same release-compatibility boundary rather than an editable-checkout substitute.

@@ -114,7 +114,8 @@ def test_unscaled_extreme_data_are_rejected_before_core_overflow() -> None:
     model = PiPLSRegression(
         n_components=1,
         rank_selection=FixedRank(1),
-        scale=False,
+        scale_x=False,
+        scale_y=False,
     )
 
     with pytest.raises(FloatingPointError, match="cross-products may overflow"):
@@ -160,3 +161,24 @@ def test_low_level_linalg_failure_is_translated_and_fit_state_is_cleared(
         model.fit(X, Y)
     with pytest.raises(NotFittedError):
         check_is_fitted(model)
+
+
+@pytest.mark.parametrize("dtype", [np.int64, np.float32, np.float64])
+@pytest.mark.parametrize("one_dimensional", [False, True])
+@pytest.mark.parametrize("read_only", [False, True])
+def test_copy_false_converts_response_dtype(dtype, one_dimensional, read_only):
+    X, Y = _data()
+    Y = (10 * Y).astype(dtype)
+    if one_dimensional:
+        Y = Y[:, 0]
+    expected = PiPLSRegression(n_components=1, rank_selection=FixedRank(2)).fit(X, Y)
+    X_fit, Y_fit = X.copy(), Y.copy()
+    if read_only:
+        X_fit.setflags(write=False)
+        Y_fit.setflags(write=False)
+    actual = PiPLSRegression(
+        n_components=1, rank_selection=FixedRank(2), copy=False,
+    ).fit(X_fit, Y_fit)
+    np.testing.assert_allclose(actual.predict(X), expected.predict(X))
+    if read_only or dtype != np.float64:
+        np.testing.assert_array_equal(Y_fit, Y)

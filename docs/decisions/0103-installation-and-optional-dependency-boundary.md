@@ -16,10 +16,12 @@ which is a contributor workflow rather than the ordinary user route.
 
 Expose only three optional dependency groups:
 
-- `examples` owns pandas, Matplotlib, and optional `textalloc` for numbered examples;
-- `docs` owns source-distribution construction, tutorial rendering, and the strict MkDocs toolchain;
-- `dev` owns complete repository validation and therefore includes the example dependencies,
-  PyYAML, Python-3.10 TOML support, pytest, mypy, Ruff, and artifact construction.
+- `examples` owns Matplotlib for numbered examples;
+- `docs` owns source-distribution construction, tutorial rendering, the strict MkDocs toolchain,
+  and PyYAML for Pages configuration;
+- `dev` owns routine repository validation and therefore includes the example dependencies,
+  Pandas for interoperability tests, PyYAML, pytest, mypy, Ruff, and artifact construction.
+  Both artifact-construction requirements use `build>=1.2,<2`.
 
 Remove the unused `data` extra, `pytest-cov`, and Ruff from the documentation extra. Shipped Pulp,
 Sugarcane, and Tobacco data remain ordinary repository CSV files and require no package-specific
@@ -29,11 +31,13 @@ Public README and served-documentation commands use ordinary noneditable install
 checkout. Editable installation remains the contributor and CI workflow documented in
 `CONTRIBUTING.md`.
 
-Optional rendering helpers remain non-fatal when the optional package itself is absent. In
-particular, maintained Pulp biplot rendering must remain executable with Matplotlib alone and use
-its plain endpoint-label path when `textalloc` is unavailable. An unrelated import failure from an
-installed optional package must propagate rather than be disguised as dependency absence. No
-graphics dependency enters the runtime `pipls` import surface.
+Maintained rendering requires only Matplotlib for graphics, including Pulp biplot annotations.
+No graphics dependency enters the runtime `pipls` import surface.
+
+The source distribution includes the installation, example, and documentation inputs, plus
+contributor guidance. The full development suite, maintainer records, compatibility constraints,
+and Git snapshot tooling are checkout-only. See the distribution boundary in
+[`CONTRIBUTING.md`](../../CONTRIBUTING.md#distribution-boundary).
 
 ## Consequences
 

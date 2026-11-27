@@ -26,20 +26,6 @@ WarningCategory = type[Warning]
 
 
 @dataclass(frozen=True)
-class _PiPLSCandidate:
-    """One admissible configuration; None inherits the template EPV rule."""
-
-    n_components: int
-    predictor_rank: int | None
-
-    @property
-    def key(self) -> tuple[int, int | None]:
-        """Return the stable cache key for this candidate."""
-
-        return self.n_components, self.predictor_rank
-
-
-@dataclass(frozen=True)
 class _PiPLSCandidateResult:
     """Fold-level results for one Π-PLS candidate."""
 
@@ -50,64 +36,35 @@ class _PiPLSCandidateResult:
     split_predictor_ranks: NDArray[np.intp]
 
 
-CandidateCache = dict[tuple[int, int | None], _PiPLSCandidateResult]
+Candidate = tuple[int, int | None]  # Component count and configured rank; None inherits EPV.
+CandidateCache = dict[Candidate, _PiPLSCandidateResult]
 FoldDecompositions = tuple[PredictorDecomposition | None, ...]
 
 
 def _evaluate_candidate_batch(
+    candidates: Iterable[Candidate],
     *,
-    candidates: Iterable[_PiPLSCandidate],
     cache: CandidateCache,
-    template: Any,
-    n_components_key: str,
-    rank_selection_key: str,
-    scorer: Scorer | None,
-    use_default_scoring: bool,
-    X: ArrayLike,
-    y: ArrayLike,
-    splits: tuple[CVSplit, ...],
-    predictor_decompositions: FoldDecompositions,
+    evaluate_candidate: Callable[[Candidate], _PiPLSCandidateResult],
     n_jobs: int | None,
-    ignored_warning_categories: tuple[WarningCategory, ...] = (),
 ) -> None:
     """Evaluate uncached candidates and update ``cache`` in input order."""
 
-    pending: list[_PiPLSCandidate] = []
-    seen: set[tuple[int, int | None]] = set()
-    for candidate in candidates:
-        if candidate.key in cache or candidate.key in seen:
-            continue
-        pending.append(candidate)
-        seen.add(candidate.key)
+    pending = list(dict.fromkeys(candidate for candidate in candidates if candidate not in cache))
     if not pending:
         return
 
     results = cast(
         list[_PiPLSCandidateResult],
-        Parallel(n_jobs=n_jobs)(
-            delayed(_evaluate_candidate)(
-                candidate=candidate,
-                template=template,
-                n_components_key=n_components_key,
-                rank_selection_key=rank_selection_key,
-                scorer=scorer,
-                use_default_scoring=use_default_scoring,
-                X=X,
-                y=y,
-                splits=splits,
-                predictor_decompositions=predictor_decompositions,
-                ignored_warning_categories=ignored_warning_categories,
-            )
-            for candidate in pending
-        ),
+        Parallel(n_jobs=n_jobs)(delayed(evaluate_candidate)(candidate) for candidate in pending),
     )
     for candidate, result in zip(pending, results, strict=True):
-        cache[candidate.key] = result
+        cache[candidate] = result
 
 
 def _evaluate_candidate(
+    candidate: Candidate,
     *,
-    candidate: _PiPLSCandidate,
     template: Any,
     n_components_key: str,
     rank_selection_key: str,
@@ -126,9 +83,10 @@ def _evaluate_candidate(
     split_fit_times = np.empty(len(splits), dtype=np.float64)
     split_score_times = np.empty(len(splits), dtype=np.float64)
     split_predictor_ranks = np.empty(len(splits), dtype=np.intp)
-    params: dict[str, Any] = {n_components_key: candidate.n_components}
-    if candidate.predictor_rank is not None:
-        params[rank_selection_key] = FixedRank(candidate.predictor_rank)
+    n_components, predictor_rank = candidate
+    params: dict[str, int | FixedRank] = {n_components_key: n_components}
+    if predictor_rank is not None:
+        params[rank_selection_key] = FixedRank(predictor_rank)
 
     for split_index, (train, validation) in enumerate(splits):
         estimator = clone(template).set_params(**params)
@@ -165,8 +123,8 @@ def _evaluate_candidate(
             if not np.isfinite(score):
                 raise ValueError(
                     "The scoring callable returned a nonfinite value for "
-                    f"n_components={candidate.n_components}, "
-                    f"predictor_rank={candidate.predictor_rank}, split={split_index}."
+                    f"n_components={n_components}, "
+                    f"predictor_rank={predictor_rank}, split={split_index}."
                 )
             split_scores[split_index] = score
         split_score_times[split_index] = perf_counter() - score_started

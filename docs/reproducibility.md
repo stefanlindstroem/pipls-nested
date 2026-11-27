@@ -30,7 +30,7 @@ python -m pip install ".[examples]"
 make examples
 ```
 
-Randomized numerical paths and synthetic generators expose explicit random-state controls. The
+Synthetic generators expose explicit random-state controls. The
 package-owned reference-data loaders require no optional dataframe dependency.
 
 ## Documentation reproducibility
@@ -61,16 +61,14 @@ figure generation, packaging, and release validation are documented in `CONTRIBU
 
 ## Model-fitting reproducibility
 
-`PiPLSRegression.random_state` accepts an integer seed, a NumPy `RandomState`, or `None`. The
-default integer `0` is reproducible. `None` uses NumPy's global random state and should be chosen
-only when repeatability is not required. The synthetic generator retains its separate explicit
-integer-seed contract.
+Pi-PLS regression uses the full thin SVD without a random seed. Seed stochastic CV splitters
+and pipeline transformers separately; the synthetic generator retains its integer-seed contract.
 
-Centering and optional scaling are integral to `PiPLSRegression.fit`. The `scale` parameter remains
-the default policy for both blocks, while `scale_x` and `scale_y` can override predictor and response
-scaling independently. `PiPLSSearchCV` clones the complete fixed estimator or supported pipeline
-inside every training fold, so each candidate learns statistics only from that fold. A subsequent
-`search.fit_selected(X, Y, ...)` call fits one selected $(h,r_\pi)$ pair on the complete supplied training
+Centering and optional scaling are integral to `PiPLSRegression.fit`. The Boolean parameters
+`scale_x` and `scale_y` independently control predictor and response scaling; both default to `True`.
+`PiPLSSearchCV` clones the complete fixed estimator or supported pipeline inside every training fold,
+so each candidate learns statistics only from that fold. A subsequent
+`search.fit_selected(X, Y, ...)` call fits one selected $(h,r_\Pi)$ pair on the complete supplied training
 set, so centering and any enabled estimator or pipeline scaling are learned again from that full
 data. Learned scaling must not be fitted globally before CV.
 
@@ -81,7 +79,7 @@ construction used in the [peer-reviewed companion publication](citation.md#compa
 setting unchanged and does not search over it automatically. When comparing the two policies,
 materialize one validation protocol and reuse the same split indices for both searches so that
 differences are not confounded with resampling variation. Record the policy together with scaling,
-SVD configuration, rank-search policy, component-selection rule, and random seeds.
+rank-search policy, component-selection rule, and random seeds.
 
 Maintained examples that use one ordinary five-fold regression partition specify
 `KFold(n_splits=5, shuffle=True, random_state=0)` rather than relying on the package default. The

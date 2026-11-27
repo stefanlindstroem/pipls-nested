@@ -12,15 +12,15 @@ these pages come directly from the public NumPy-style docstrings.
   exposes explicit selection, OOF reporting, and refitting operations.
 
 For Π-PLS, `n_components` is the number of paired latent modes $h$, while `predictor_rank_` is the
-retained predictor-subspace dimension $r_\pi$. Their separate roles are defined under
-[Interpretation of the two rank controls](../theory.md#interpretation-of-the-ranks).
+retained predictor-subspace dimension $r_\Pi$. Their separate roles are defined under
+[Structural dimensions and model size](../theory.md#interpretation-of-the-ranks).
 
 ## Results and supporting APIs
 
 - [Path and selection](../path_selection.md) defines component paths, predictor-rank evidence,
   scoring, CV metadata, selections, and exact selection/refit rules.
 - [OOF diagnostics](../oof_diagnostics.md) defines stored-split reuse, ordered OOF predictions,
-  repeated-validation coverage, and the `PiPLSOOFReport` contract.
+  repeated-validation coverage, and the `OOFReport` contract.
 - [Model inspection](../model_inspection.md) defines fitted latent quantities, Π-PLS display
   factors, biplot coordinates, and prediction and observation diagnostics.
 - [Datasets and generators](datasets.md) documents packaged datasets, the validated dataset record,

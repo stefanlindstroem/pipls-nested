@@ -13,32 +13,31 @@ from sklearn.base import (
     MultiOutputMixin,
     RegressorMixin,
     TransformerMixin,
+    clone,
 )
 from sklearn.metrics import r2_score
 from sklearn.utils.validation import check_array, check_is_fitted
 
 from ._core import (
+    PiPLSCoreResult,
     PredictorDecomposition,
     ResponseSubspace,
-    SVDSolver,
     _as_positive_int,
+    _as_response_subspace,
     _decompose_predictors,
     _fit_from_predictor_basis,
-    _resolve_predictor_svd_solver,
-    _validate_random_state,
-    _validate_response_subspace,
     fit_pipls_core,
 )
 from ._sklearn_compat import _validate_estimator_data
 from .decomposition import PiPLSDecomposition
 from .exceptions import PredictorRankSupportWarning
-from .metrics import _safe_column_mean, _safe_sample_scale, _training_response_scale
+from .metrics import _safe_column_mean, _safe_sample_scale
 from .selection import EPVRank, FixedRank, _epv_rank_limit
 
 __all__ = ["PiPLSRegression"]
 
 FloatArray = NDArray[np.float64]
-_MIN_TRUSTED_SAMPLES_PER_PREDICTOR_RANK = 3.0
+_MIN_SAMPLES_PER_RANK = 3.0
 
 
 class PiPLSRegression(
@@ -56,41 +55,20 @@ class PiPLSRegression(
         Required number of paired latent modes $h$. It must satisfy
         ``1 <= n_components <= min(n_targets, predictor_rank_)``.
     rank_selection : FixedRank or EPVRank or None, default=None
-        Predictor-rank configuration. None uses EPVRank(). EPV is resolved
-        independently on each training partition; the configured rule is not mutated.
-        A fixed rank must not exceed min(n_features, n_samples - 1) or the
-        verified numerical rank.
+        None uses EPVRank(), resolved per training partition without changing the rule.
+        Fixed rank cannot exceed min(n_features, n_samples - 1) or numerical rank.
     response_subspace : {"cross_covariance", "least_squares"}, default="cross_covariance"
-        Response-subspace construction used to obtain the intermediate response
-        basis $\mathbf{C}$. ``"cross_covariance"`` is the peer-reviewed Π-PLS
-        construction and remains the package default. ``"least_squares"`` is a
-        least-squares/RRR-inspired software extension that is not part of the
-        peer-reviewed companion publication.
-    scale : bool, default=True
-        Backward-compatible default for predictor and response scaling. If true,
-        centered predictor and response columns are divided by their
-        training-sample standard deviations. If false, both blocks remain only
-        centered. ``scale_x`` and ``scale_y`` override this value independently
-        when they are not ``None``.
-    scale_x : bool or None, default=None
-        Predictor-scaling override. ``None`` inherits ``scale``. If true,
-        centered predictor columns are divided by their training-sample standard
-        deviations; if false, predictors remain only centered.
-    scale_y : bool or None, default=None
-        Response-scaling override. ``None`` inherits ``scale``. If true,
-        centered response columns are divided by their training-sample standard
-        deviations; if false, responses remain only centered.
+        Construction of response basis $\mathbf{C}$. ``"cross_covariance"`` follows
+        the published method; ``"least_squares"`` is an RRR-inspired software extension.
+    scale_x : bool, default=True
+        Scale centered predictors by training-sample standard deviations
+        (one for constant columns).
+    scale_y : bool, default=True
+        Scale centered responses by training-sample standard deviations
+        (one for constant columns).
     copy : bool, default=True
-        Whether fitting may copy the supplied arrays before preprocessing.
-    svd_solver : {"auto", "full", "randomized"}, default="auto"
-        Predictor SVD policy. ``"full"`` uses the exact thin SVD,
-        ``"randomized"`` always uses randomized truncated SVD, and ``"auto"``
-        uses randomized SVD only for sufficiently large matrices and low retained
-        rank. The response-side and coupling SVDs always remain exact.
-    random_state : int, numpy.random.RandomState or None, default=0
-        Random state used by randomized predictor SVD. The default integer seed
-        makes ``"auto"`` and ``"randomized"`` reproducible. ``None`` follows
-        NumPy's global random state.
+        If true, preserve the supplied arrays. If false, fitting may reuse writable
+        float64 storage; dtype conversion or unsafe aliasing can still require copies.
 
     Attributes
     ----------
@@ -105,9 +83,9 @@ class PiPLSRegression(
         Realized retained predictor rank.
     n_components_ : int
         Realized number of paired components.
-    max_predictor_rank_ : int
-        Algebraic upper bound ``min(n_features_in_, n_samples - 1)`` for the
-        fitted data.
+    selection_ : Selection
+        Exact immutable search selection, present only after fitting through
+        PiPLSSearchCV. A subsequent fit of this regression clears it.
     decomposition_ : PiPLSDecomposition
         Immutable Π-PLS predictor directions, dilations, response directions,
         and numerical diagnostics.
@@ -140,10 +118,9 @@ class PiPLSRegression(
 
     Notes
     -----
-    This estimator performs no cross-validation. Component count is prescribed;
-    predictor rank is prescribed or resolved by a training-local EPV rule. Use
-    :class:`pipls.PiPLSSearchCV` when paired-mode count and predictor rank must be
-    selected by cross-validation.
+    This estimator performs no CV; use :class:`pipls.PiPLSSearchCV` for selection.
+    Constructor changes configure the next fit; prediction, transformation and
+    reconstruction use the existing fitted state.
     """
 
     def __init__(
@@ -152,22 +129,16 @@ class PiPLSRegression(
         n_components: int,
         rank_selection: FixedRank | EPVRank | None = None,
         response_subspace: ResponseSubspace = "cross_covariance",
-        scale: bool = True,
-        scale_x: bool | None = None,
-        scale_y: bool | None = None,
-        copy: bool = True,
-        svd_solver: SVDSolver = "auto",
-        random_state: int | np.random.RandomState | None = 0,
+        scale_x: bool | np.bool_ = True,
+        scale_y: bool | np.bool_ = True,
+        copy: bool | np.bool_ = True,
     ) -> None:
         self.n_components = n_components
-        self.scale = scale
         self.scale_x = scale_x
         self.scale_y = scale_y
         self.copy = copy
         self.rank_selection = rank_selection
         self.response_subspace = response_subspace
-        self.svd_solver = svd_solver
-        self.random_state = random_state
 
     def fit(self, X: ArrayLike, y: ArrayLike) -> PiPLSRegression:
         """Fit one Π-PLS model.
@@ -227,9 +198,11 @@ class PiPLSRegression(
             ensure_min_samples=2,
             copy=self.copy,
         )
-        X_checked, y_checked = cast(tuple[Any, Any], validated)
+        X_checked, y_checked = cast(tuple[ArrayLike, ArrayLike], validated)
         X_array = np.asarray(X_checked, dtype=np.float64)
-        y_array_raw = np.array(y_checked, dtype=np.float64, copy=self.copy)
+        y_array_raw = np.asarray(y_checked, dtype=np.float64)
+        if self.copy:
+            y_array_raw = y_array_raw.copy()
         if not X_array.flags.writeable:
             X_array = X_array.copy()
         if not y_array_raw.flags.writeable or np.may_share_memory(X_array, y_array_raw):
@@ -247,6 +220,7 @@ class PiPLSRegression(
         n_samples, n_features = X_array.shape
         max_predictor_rank = min(n_features, n_samples - 1)
         rule = self._resolved_rank_rule()
+        self._fitted_rank_rule_ = clone(rule)
         if isinstance(rule, FixedRank):
             predictor_rank = int(rule.rank)
         else:
@@ -266,7 +240,6 @@ class PiPLSRegression(
             X_array,
             y_array,
             predictor_rank=predictor_rank,
-            max_predictor_rank=max_predictor_rank,
             automatic_rank=isinstance(rule, EPVRank),
             predictor_decomposition=predictor_decomposition,
         )
@@ -436,10 +409,10 @@ class PiPLSRegression(
 
         check_is_fitted(self, attributes=["x_loadings_", "y_loadings_"])
         x_scores = check_array(X, ensure_2d=True, dtype=np.float64)
-        if x_scores.shape[1] != self.n_components:
+        if x_scores.shape[1] != self.n_components_:
             raise ValueError(
                 "X has an incompatible number of latent components: "
-                f"expected {self.n_components}, got {x_scores.shape[1]}."
+                f"expected {self.n_components_}, got {x_scores.shape[1]}."
             )
         with np.errstate(over="ignore", invalid="ignore"):
             X_original = (x_scores @ self.x_loadings_.T) * self.x_scale_ + self.x_mean_
@@ -455,10 +428,10 @@ class PiPLSRegression(
                 "X and y scores must contain the same number of samples: "
                 f"got {x_scores.shape[0]} and {y_scores.shape[0]}."
             )
-        if y_scores.shape[1] != self.n_components:
+        if y_scores.shape[1] != self.n_components_:
             raise ValueError(
                 "y has an incompatible number of latent components: "
-                f"expected {self.n_components}, got {y_scores.shape[1]}."
+                f"expected {self.n_components_}, got {y_scores.shape[1]}."
             )
         with np.errstate(over="ignore", invalid="ignore"):
             y_original = (y_scores @ self.y_loadings_.T) * self.y_scale_ + self.y_mean_
@@ -519,28 +492,25 @@ class PiPLSRegression(
         y: FloatArray,
         *,
         predictor_rank: int,
-        max_predictor_rank: int,
         automatic_rank: bool,
         predictor_decomposition: PredictorDecomposition | None = None,
     ) -> None:
-        scale_x = self.scale if self.scale_x is None else self.scale_x
         self.x_mean_, self.x_scale_ = _preprocess_predictor_block(
             X,
-            scale=bool(scale_x),
+            scale=bool(self.scale_x),
         )
         self.y_mean_ = _safe_column_mean(y)
-        self._response_scale_for_scoring_ = _training_response_scale(y)
-        with np.errstate(over="ignore", invalid="ignore", divide="ignore"):
-            y -= self.y_mean_
-        _require_finite_output(y, operation="Response centering")
+        # Check centering before modifying the caller's response buffer.
+        centered = y - self.y_mean_
+        if not np.all(np.isfinite(centered)):
+            raise ValueError("Centering y_train produced nonfinite values.")
+        self._response_scale_for_scoring_ = _safe_sample_scale(centered)
+        y[...] = centered
+        del centered
 
-        scale_y = self.scale if self.scale_y is None else self.scale_y
-
-        if scale_y:
-            self.y_scale_ = _safe_sample_scale(y)
-            with np.errstate(over="ignore", invalid="ignore", divide="ignore"):
-                y /= self.y_scale_
-            _require_finite_output(y, operation="Response scaling")
+        if self.scale_y:
+            self.y_scale_ = self._response_scale_for_scoring_.copy()
+            _scale_training_block(y, self.y_scale_, operation="Response scaling")
         else:
             self.y_scale_ = np.ones(y.shape[1], dtype=np.float64)
 
@@ -548,15 +518,10 @@ class PiPLSRegression(
         y_cs = y
         _check_core_product_range(X_cs, y_cs)
         if predictor_decomposition is not None:
-            basis, verified_rank, exact, _, solver = predictor_decomposition
+            basis, verified_rank, _ = predictor_decomposition
             if (
-                not exact or solver != "full" or basis.shape[0] != X_cs.shape[1]
+                basis.shape[0] != X_cs.shape[1]
                 or basis.shape[1] < min(predictor_rank, verified_rank)
-                or _resolve_predictor_svd_solver(
-                    shape=(X_cs.shape[0], X_cs.shape[1]),
-                    predictor_rank=predictor_rank,
-                    svd_solver=self.svd_solver,
-                ) != "full"
             ):
                 raise ValueError("Incompatible cached exact predictor decomposition.")
         with np.errstate(over="ignore", invalid="ignore", divide="ignore"):
@@ -565,13 +530,11 @@ class PiPLSRegression(
                     _decompose_predictors(
                         X_cs,
                         predictor_rank=predictor_rank,
-                        svd_solver=self.svd_solver,
-                        random_state=self.random_state,
                     )
                     if predictor_decomposition is None
                     else predictor_decomposition
                 )
-                basis, verified_rank, exact, tolerance, solver = decomposition
+                basis, verified_rank, tolerance = decomposition
                 predictor_rank = min(predictor_rank, verified_rank)
                 if predictor_rank < 1:
                     raise ValueError("No positive predictor rank is numerically feasible for EPV.")
@@ -585,7 +548,7 @@ class PiPLSRegression(
                     X_cs,
                     y_cs,
                     decomposition=(
-                        basis[:, :predictor_rank], verified_rank, exact, tolerance, solver
+                        basis[:, :predictor_rank], verified_rank, tolerance
                     ),
                     n_components=self.n_components,
                     response_subspace=self.response_subspace,
@@ -597,15 +560,12 @@ class PiPLSRegression(
                     predictor_rank=predictor_rank,
                     n_components=self.n_components,
                     response_subspace=self.response_subspace,
-                    svd_solver=self.svd_solver,
-                    random_state=self.random_state,
                     predictor_decomposition=predictor_decomposition,
                 )
 
         _require_finite_core_result(result)
         self.predictor_rank_ = predictor_rank
         self.n_components_ = int(self.n_components)
-        self.max_predictor_rank_ = max_predictor_rank
         self.decomposition_ = PiPLSDecomposition._from_core_result(result)
         self.x_rotations_ = self.decomposition_.predictor_directions
         self.y_rotations_ = self.decomposition_.response_directions
@@ -641,35 +601,26 @@ class PiPLSRegression(
         _as_positive_int(self.n_components, name="n_components")
         rule = self._resolved_rank_rule()
         rule._validate()
-        _validate_response_subspace(self.response_subspace)
+        _as_response_subspace(self.response_subspace)
         if isinstance(rule, FixedRank) and self.n_components > rule.rank:
             raise ValueError(
                 "n_components must satisfy n_components <= predictor_rank; "
                 f"got n_components={self.n_components}, "
                 f"predictor_rank={rule.rank}."
             )
-        if not isinstance(self.scale, (bool, np.bool_)):
-            raise ValueError(f"scale must be boolean; got {self.scale!r}.")
-        _validate_optional_boolean(self.scale_x, name="scale_x")
-        _validate_optional_boolean(self.scale_y, name="scale_y")
-        if not isinstance(self.copy, (bool, np.bool_)):
-            raise ValueError(f"copy must be boolean; got {self.copy!r}.")
-        if not isinstance(self.svd_solver, str) or self.svd_solver not in (
-            "full",
-            "randomized",
-            "auto",
+        for name, value in (
+            ("scale_x", self.scale_x), ("scale_y", self.scale_y), ("copy", self.copy),
         ):
-            raise ValueError(
-                f'svd_solver must be "full", "randomized", or "auto"; got {self.svd_solver!r}.'
-            )
-        _validate_random_state(self.random_state)
+            if not isinstance(value, (bool, np.bool_)):
+                raise ValueError(f"{name} must be boolean; got {value!r}.")
 
 
 def _warn_rank_support(n_samples: int, predictor_rank: int) -> None:
-    if n_samples < _MIN_TRUSTED_SAMPLES_PER_PREDICTOR_RANK * predictor_rank:
+    if n_samples < _MIN_SAMPLES_PER_RANK * predictor_rank:
         warnings.warn(
             f"The fitted model has {n_samples / predictor_rank:.3g} samples per "
-            "retained predictor-rank direction, below the recommended minimum of 3. "
+            "retained predictor-rank direction, below the recommended minimum of "
+            f"{_MIN_SAMPLES_PER_RANK:g}. "
             "The model may have poor statistical support; use external validation.",
             PredictorRankSupportWarning,
             stacklevel=3,
@@ -690,12 +641,18 @@ def _preprocess_predictor_block(
 
     if scale:
         x_scale = _safe_sample_scale(X)
-        with np.errstate(over="ignore", invalid="ignore", divide="ignore"):
-            X /= x_scale
-        _require_finite_output(X, operation="Predictor scaling")
+        _scale_training_block(X, x_scale, operation="Predictor scaling")
     else:
         x_scale = np.ones(X.shape[1], dtype=np.float64)
     return x_mean, x_scale
+
+
+def _scale_training_block(
+    values: FloatArray, scale: FloatArray, *, operation: str,
+) -> None:
+    with np.errstate(over="ignore", invalid="ignore", divide="ignore"):
+        values /= scale
+    _require_finite_output(values, operation=operation)
 
 
 def _verified_predictor_decomposition(
@@ -716,14 +673,11 @@ def _verified_predictor_decomposition(
         copy=True,
     )
     X_array = np.asarray(X_checked, dtype=np.float64)
-    scale_x = probe.scale if probe.scale_x is None else probe.scale_x
-    _preprocess_predictor_block(X_array, scale=bool(scale_x))
+    _preprocess_predictor_block(X_array, scale=bool(probe.scale_x))
 
     return _decompose_predictors(
         X_array,
         predictor_rank=predictor_rank,
-        svd_solver=probe.svd_solver,
-        random_state=probe.random_state,
     )
 
 
@@ -746,7 +700,7 @@ def _check_core_product_range(X: FloatArray, y: FloatArray) -> None:
         )
 
 
-def _require_finite_core_result(result: Any) -> None:
+def _require_finite_core_result(result: PiPLSCoreResult) -> None:
     for value in (result.Pi, result.C, result.W, result.P, result.D, result.Q):
         if not np.all(np.isfinite(value)):
             raise FloatingPointError(
@@ -759,8 +713,3 @@ def _require_finite_output(value: ArrayLike, *, operation: str) -> None:
         raise FloatingPointError(
             f"{operation} produced values that are not representable as finite float64."
         )
-
-
-def _validate_optional_boolean(value: object, *, name: str) -> None:
-    if value is not None and not isinstance(value, (bool, np.bool_)):
-        raise ValueError(f"{name} must be boolean or None; got {value!r}.")

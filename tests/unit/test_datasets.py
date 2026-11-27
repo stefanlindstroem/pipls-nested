@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import pickle
 from collections.abc import Mapping
 
 import numpy as np
@@ -69,3 +70,21 @@ def test_dataset_rejects_invalid_public_inputs(
 ) -> None:
     with pytest.raises(error):
         _dataset(**{field: value})
+
+
+@pytest.mark.parametrize("protocol", [0, pickle.DEFAULT_PROTOCOL, pickle.HIGHEST_PROTOCOL])
+def test_dataset_pickle_preserves_storage_contract(protocol: int) -> None:
+    dataset = _dataset(Y=np.arange(4), target_names=("response",))
+    restored = pickle.loads(pickle.dumps(dataset, protocol=protocol))
+
+    assert type(restored) is PiPLSDataset
+    for original, reconstructed in ((dataset.X, restored.X), (dataset.Y, restored.Y)):
+        np.testing.assert_array_equal(reconstructed, original)
+        assert reconstructed.dtype == np.float64
+        assert not reconstructed.flags.writeable
+        assert not np.shares_memory(original, reconstructed)
+        with pytest.raises(ValueError):
+            reconstructed[0, 0] = -1.0
+    assert restored.feature_names == dataset.feature_names
+    assert restored.target_names == dataset.target_names
+    assert restored.metadata == dataset.metadata

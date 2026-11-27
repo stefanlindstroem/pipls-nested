@@ -48,11 +48,11 @@ Unconstrained multivariate OLS uses the minimum-norm coefficient matrix
 $\mathbf{B}_{\mathrm{OLS}}=\mathbf{X}^{+}\mathbf{Y}$. Pi-PLS instead separates two structural
 choices:
 
-1. which predictor subspace is retained, controlled by the predictor rank $r_\pi$;
+1. which predictor subspace is retained, controlled by the predictor rank $r_\Pi$;
 2. how many coupled predictor-response modes are retained, controlled by the latent dimension
    $h$.
 
-This separation is central. The roles of $r_\pi$ and $h$ are not interchangeable.
+This separation is central. The roles of $r_\Pi$ and $h$ are not interchangeable.
 
 ## Conceptual position among related methods
 
@@ -80,36 +80,36 @@ and response modes.
 |---|---:|---|
 | $\mathbf{X}$ | $(n,p)$ | centered or centered-and-scaled predictors supplied to the core |
 | $\mathbf{Y}$ | $(n,q)$ | centered or centered-and-scaled responses supplied to the core |
-| $r_\pi$ | scalar | retained predictor-subspace dimension |
+| $r_\Pi$ | scalar | retained predictor-subspace dimension |
 | $h$ | scalar | number of coupled latent modes |
-| $\mathbf{\Pi}$ | $(p,r_\pi)$ | orthonormal retained predictor basis |
-| $\mathbf{Z}=\mathbf{X}\mathbf{\Pi}$ | $(n,r_\pi)$ | predictor scores in the retained subspace |
+| $\boldsymbol{\Pi}$ | $(p,r_\Pi)$ | orthonormal retained predictor basis |
+| $\mathbf{Z}=\mathbf{X}\boldsymbol{\Pi}$ | $(n,r_\Pi)$ | predictor scores in the retained subspace |
 | $\mathbf{C}$ | $(q,h)$ | orthonormal response basis selected by the configured response-subspace policy |
-| $\mathbf{W}$ | $(r_\pi,h)$ | least-squares map from $\mathbf{Z}$ to $\mathbf{Y}\mathbf{C}$ |
-| $\mathbf{M}$ | $(r_\pi,h)$ | left singular vectors of $\mathbf{W}$ |
+| $\mathbf{W}$ | $(r_\Pi,h)$ | least-squares map from $\mathbf{Z}$ to $\mathbf{Y}\mathbf{C}$ |
+| $\mathbf{M}$ | $(r_\Pi,h)$ | left singular vectors of $\mathbf{W}$ |
 | $\mathbf{D}$ | $(h,h)$ | nonnegative diagonal dilation matrix |
 | $\mathbf{N}$ | $(h,h)$ | right singular vectors of $\mathbf{W}$ |
-| $\mathbf{P}=\mathbf{\Pi}\mathbf{M}$ | $(p,h)$ | orthonormal predictor directions |
+| $\mathbf{P}=\boldsymbol{\Pi}\mathbf{M}$ | $(p,h)$ | orthonormal predictor directions |
 | $\mathbf{Q}=\mathbf{C}\mathbf{N}$ | $(q,h)$ | orthonormal response directions |
 | $\mathbf{B}_{\mathrm{cs}}$ | $(p,q)$ | regression map in core coordinates |
 
 The dimensional admissibility conditions are
 
 $$
-1\le h\le \min(r_\pi,q),
+1\le h\le \min(r_\Pi,q),
 \qquad
-h\le r_\pi\le \min(n,p).
+h\le r_\Pi\le \min(n,p).
 $$
 
-The implementation additionally requires $r_\pi$ not to exceed the numerical rank of the supplied
+The implementation additionally requires $r_\Pi$ not to exceed the numerical rank of the supplied
 predictor matrix.
 
 ## Canonical terminology
 
 Use these terms in mathematical and explanatory prose:
 
-- $\mathbf{\Pi}$ is the **retained predictor basis**;
-- $\mathbf{\Pi}\mathbf{\Pi}^{\mathsf T}$ is the **retained-subspace projector**;
+- $\boldsymbol{\Pi}$ is the **retained predictor basis**;
+- $\boldsymbol{\Pi}\boldsymbol{\Pi}^{\mathsf T}$ is the **retained-subspace projector**;
 - $\mathbf{P}$ and $\mathbf{Q}$ contain **orthonormal predictor directions** and
   **orthonormal response directions**;
 - $D_k=D_{kk}$ is the **dilation** of paired latent mode $k$;
@@ -117,7 +117,7 @@ Use these terms in mathematical and explanatory prose:
   **response scores**;
 - $(P_{:k},D_k,Q_{:k})$ is **paired latent mode** $k$;
 - public `n_components` is the number of paired latent modes $h$;
-- public `predictor_rank` is the retained predictor-subspace dimension $r_\pi$.
+- fitted `predictor_rank_` is the realized retained predictor-subspace dimension $r_\Pi$.
 
 Do not call $P$ a projection matrix: $PP^{\mathsf T}$ is the projector onto the final predictor-
 direction span. Do not call $P$ or $Q$ reconstruction loadings: the estimator's `x_loadings_` and
@@ -144,34 +144,34 @@ $$
 \mathbf{X}=\mathbf{U}_{\mathrm{X}}\mathbf{S}_{\mathrm{X}}\mathbf{V}_{\mathrm{X}}^{\mathsf T}.
 $$
 
-Retain the leading $r_\pi$ right singular vectors:
+Retain the leading $r_\Pi$ right singular vectors:
 
 $$
-\mathbf{\Pi}=\mathbf{V}_{\mathrm{X}}(:,1:r_\pi),
+\boldsymbol{\Pi}=\mathbf{V}_{\mathrm{X}}(:,1:r_\Pi),
 \qquad
-\mathbf{\Pi}^{\mathsf T}\mathbf{\Pi}=\mathbf{I}_{r_\pi}.
+\boldsymbol{\Pi}^{\mathsf T}\boldsymbol{\Pi}=\mathbf{I}_{r_\Pi}.
 $$
 
 The corresponding orthogonal projector is
-$\mathbf{\Pi}\mathbf{\Pi}^{\mathsf T}$, and the predictor matrix decomposes as
+$\boldsymbol{\Pi}\boldsymbol{\Pi}^{\mathsf T}$, and the predictor matrix decomposes as
 
 $$
 \mathbf{X}
 =
-\mathbf{X}\mathbf{\Pi}\mathbf{\Pi}^{\mathsf T}
+\mathbf{X}\boldsymbol{\Pi}\boldsymbol{\Pi}^{\mathsf T}
 +
-\mathbf{X}(\mathbf{I}_p-\mathbf{\Pi}\mathbf{\Pi}^{\mathsf T}).
+\mathbf{X}(\mathbf{I}_p-\boldsymbol{\Pi}\boldsymbol{\Pi}^{\mathsf T}).
 $$
 
 Define the retained predictor scores
 
 $$
-\mathbf{Z}=\mathbf{X}\mathbf{\Pi}.
+\mathbf{Z}=\mathbf{X}\boldsymbol{\Pi}.
 $$
 
-The first term in the decomposition is the rank-$r_\pi$ predictor approximation
-$\mathbf{Z}\mathbf{\Pi}^{\mathsf T}$. The second term is orthogonal to the retained predictor
-subspace and is treated as truncation residual. Thus, $r_\pi$ determines which predictor variation
+The first term in the decomposition is the rank-$r_\Pi$ predictor approximation
+$\mathbf{Z}\boldsymbol{\Pi}^{\mathsf T}$. The second term is orthogonal to the retained predictor
+subspace and is treated as truncation residual. Thus, $r_\Pi$ determines which predictor variation
 remains available to all later stages. Any predictive direction removed here cannot be recovered
 by increasing $h$.
 
@@ -188,7 +188,7 @@ publication. Within the retained predictor space, form
 
 $$
 \boldsymbol{\Sigma}_{\mathrm{ZY}}=\mathbf{Z}^{\mathsf T}\mathbf{Y}
-\in\mathbb{R}^{r_\pi\times q}.
+\in\mathbb{R}^{r_\Pi\times q}.
 $$
 
 The response basis maximizes retained squared cross-covariance:
@@ -222,7 +222,7 @@ $$
 (\mathbf{C}_{\mathrm{LS}},\mathbf{W}_{\mathrm{LS}})
 =
 \arg\min_{\substack{\mathbf{C}^{\mathsf T}\mathbf{C}=\mathbf{I}_h\\
-\mathbf{W}\in\mathbb{R}^{r_\pi\times h}}}
+\mathbf{W}\in\mathbb{R}^{r_\Pi\times h}}}
 \left\|\mathbf{Y}-\mathbf{Z}\mathbf{W}\mathbf{C}^{\mathsf T}\right\|_{\mathrm{F}}^2.
 $$
 
@@ -252,12 +252,12 @@ predictor coordinates $\mathbf{Z}$. The implementation obtains it by exact reduc
 $\mathbf{Z}$ followed by exact SVD of $\mathbf{Q}_{\mathbf{Z}}^{\mathsf T}\mathbf{Y}$; it does
 not form normal equations or introduce a separate pseudoinverse cutoff.
 
-For the same fixed $(h,r_\pi)$, the least-squares policy cannot have larger training residual norm
+For the same fixed $(h,r_\Pi)$, the least-squares policy cannot have larger training residual norm
 than the cross-covariance policy, apart from numerical tolerance. This is a training-objective
 statement, not a claim of uniformly lower cross-validated or external prediction error.
 
 For $q=1$, both policies produce the same fitted regression map. They also agree when the complete
-response space is retained with $h=q\le r_\pi$. In general, basis vectors are not unique when the
+response space is retained with $h=q\le r_\Pi$. In general, basis vectors are not unique when the
 relevant singular or eigenvalues are repeated; the selected subspace and fitted map are the
 meaningful objects.
 
@@ -283,7 +283,7 @@ The regression map before diagonalization is
 $$
 \mathbf{B}_{\mathrm{cs}}
 =
-\mathbf{\Pi}\mathbf{W}\mathbf{C}^{\mathsf T}.
+\boldsymbol{\Pi}\mathbf{W}\mathbf{C}^{\mathsf T}.
 $$
 
 The fitted core-coordinate responses are therefore
@@ -325,7 +325,7 @@ $$
 Define
 
 $$
-\mathbf{P}=\mathbf{\Pi}\mathbf{M},
+\mathbf{P}=\boldsymbol{\Pi}\mathbf{M},
 \qquad
 \mathbf{Q}=\mathbf{C}\mathbf{N}.
 $$
@@ -358,7 +358,7 @@ cross-coupling terms between distinct latent modes in these coordinates.
 ## Why the method is panoramic
 
 Unlike standard deflation-based PLS algorithms, Pi-PLS fixes one rank-controlled predictor
-representation $\mathbf{Z}=\mathbf{X}\mathbf{\Pi}$ and derives all $h$ coupled modes from that
+representation $\mathbf{Z}=\mathbf{X}\boldsymbol{\Pi}$ and derives all $h$ coupled modes from that
 undeflated retained space. The full retained predictor subspace remains available during
 response-subspace selection and the latent least-squares stage; in this sense, the method is
 panoramic.
@@ -373,7 +373,7 @@ $$
 =
 \mathbf{P}\mathbf{D}\mathbf{Q}^{\mathsf T}
 =
-\mathbf{\Pi}\mathbf{W}\mathbf{C}^{\mathsf T}
+\boldsymbol{\Pi}\mathbf{W}\mathbf{C}^{\mathsf T}
 }
 $$
 
@@ -422,53 +422,52 @@ $$
 \boldsymbol\mu_{\mathrm{Y}}-\boldsymbol\mu_{\mathrm{X}}\mathbf{B}.
 $$
 
-Each scale vector is learned or set to ones independently. `scale` supplies the default for both
-blocks, while non-`None` `scale_x` and `scale_y` values override predictor and response scaling.
+Each scale vector is learned or set to ones independently according to `scale_x` and `scale_y`.
 If scaling is disabled for one block, the corresponding expression reduces to centering only.
 
-## Interpretation of the two ranks
+## Interpretation of the structural dimensions
 
-### Predictor rank $r_\pi$
+### Predictor rank $r_\Pi$
 
-$r_\pi$ controls how much predictor-side variation is retained before response information is
+$r_\Pi$ controls how much predictor-side variation is retained before response information is
 used. It is a regularization and subspace-retention parameter.
 
-- If $r_\pi$ is too small, predictive directions may be irreversibly removed.
+- If $r_\Pi$ is too small, predictive directions may be irreversibly removed.
 - Once all predictive directions are retained, additional predictor directions may have little
   effect because response-subspace selection and the reduced regression can give them negligible
   contribution to the fitted map.
 - This creates an important asymmetry: under-specification can destroy signal, whereas moderate
   over-specification may mainly increase computation or variance.
 
-The manuscript reports an empirical sharp-decrease-then-plateau pattern in CV error as $r_\pi$
+The manuscript reports an empirical sharp-decrease-then-plateau pattern in CV error as $r_\Pi$
 increases. This pattern motivates practical upper bounds and adaptive search, but it is not a
 proof that every dataset has a unimodal or perfectly flat CV curve.
 
 ### Latent dimension $h$
 
-$h$ controls the rank and interpretive complexity of the fitted predictor-response coupling.
+$h$ bounds the rank and controls the interpretive complexity of the fitted predictor-response coupling.
 It is the number of paired orthogonal modes retained after the predictor subspace has been fixed.
-Increasing $h$ cannot recover predictor directions excluded by $r_\pi$.
+Increasing $h$ cannot recover predictor directions excluded by $r_\Pi$.
 
-The admissible relation $h\le r_\pi$ is structural: the latent regression matrix
-$\mathbf{W}\in\mathbb{R}^{r_\pi\times h}$ cannot support more independent coupled modes than the
+The admissible relation $h\le r_\Pi$ is structural: the latent regression matrix
+$\mathbf{W}\in\mathbb{R}^{r_\Pi\times h}$ cannot support more independent coupled modes than the
 retained predictor dimension. Also $h\le q$ because the response latent basis has $q$ rows.
 
 ## Model size
 
-After $\mathbf{\Pi}$ has been fixed, the fitted representation is described by
-$\mathbf{M}$, $\mathbf{D}$, and $\mathbf{Q}$. They contribute $r_\pi h$, $h$, and $qh$
+After $\boldsymbol{\Pi}$ has been fixed, the fitted representation is described by
+$\mathbf{M}$, $\mathbf{D}$, and $\mathbf{Q}$. They contribute $r_\Pi h$, $h$, and $qh$
 entries. The orthonormality constraints on $\mathbf{M}$ and $\mathbf{Q}$ each remove
-$h(h+1)/2$ degrees of freedom. The nominal fitted dimension is therefore
+$h(h+1)/2$ degrees of freedom. The generic rank-$h$ map has nominal parameter dimension
 
 $$
-\boxed{(r_\pi+q-h)h}.
+\boxed{(r_\Pi+q-h)h}.
 $$
 
 This is the internally consistent count derived in Section 3.3 of the companion manuscript. It
-does not treat the $ph$ entries of $\mathbf{P}=\mathbf{\Pi}\mathbf{M}$ as independently free
-parameters. The later manuscript discussion uses an incomplete shorthand; the explicit derivation
-is normative for this repository.
+does not treat the $ph$ entries of $\mathbf{P}=\boldsymbol{\Pi}\mathbf{M}$ as independently free
+parameters. The actual map rank may be smaller than $h$ if some retained dilations vanish.
+This parameter count is not a statistical effective degrees-of-freedom estimate.
 
 ## Limiting and comparative cases
 
@@ -543,14 +542,14 @@ Tests should not require raw singular-vector columns to match a fixed sign or ba
 
 ## Numerical-rank and degeneracy policy
 
-The mathematical bound $r_\pi\le\min(n,p)$ is insufficient for finite-precision computation. The
+The mathematical bound $r_\Pi\le\min(n,p)$ is insufficient for finite-precision computation. The
 private core estimates predictor numerical rank from the thin-SVD singular values $s_i$ using
 
 $$
 \tau_{\mathrm{X}}=\max(n,p)\,\epsilon_{64}\,s_1,
 $$
 
-and counts singular values satisfying $s_i>\tau_{\mathrm{X}}$. A requested $r_\pi$ above this
+and counts singular values satisfying $s_i>\tau_{\mathrm{X}}$. A requested $r_\Pi$ above this
 numerical rank
 is invalid and raises an error rather than being silently clamped.
 
@@ -560,7 +559,7 @@ singular values are expected boundary cases. Their exact handling is specified i
 
 ## Predictor-rank selection: theory versus API policy
 
-The manuscript discusses $r_\pi$ as the dimension that must be large enough to retain the full
+The manuscript discusses $r_\Pi$ as the dimension that must be large enough to retain the full
 predictor-response coupling. It reports that under-specification causes irreversible loss, while
 moderate over-specification often lies on a broad predictive plateau. It also discusses
 sample-size heuristics and exhaustive CV as practical selection approaches.
@@ -569,7 +568,7 @@ The repository API separates hard predictor-rank feasibility from optional rank 
 internal CV, the hard/default upper bound is
 
 \begin{equation}
-r_{\pi,\mathrm{hard}}
+r_{\Pi,\mathrm{hard}}
 =
 \min\left(
  p_{\mathrm{min}},
@@ -581,7 +580,7 @@ r_{\pi,\mathrm{hard}}
 where $p_{\mathrm{min}}$ is the minimum predictor count after partition-local pipeline preprocessing,
 $n_{\mathrm{train,min}}$ is the smallest materialized training-fold size, and
 $r_{\mathrm{num,min}}$ is the minimum predictor rank verified after terminal-estimator centering
-and optional scaling, including the refit partition. With `max_predictor_rank=None`, automatic search uses the complete
+and optional scaling, including the refit partition. With `max_rank=None`, automatic search uses the complete
 hard-feasible domain; an explicit integer maximum only restricts that domain further.
 
 The default `EPVRank` policy resolves predictor rank independently in each fitting partition,
@@ -591,18 +590,15 @@ See the [rank formula](../api/regression.md). The common minimum limits componen
 `FixedRank` prescribes a single integer rank. EPV does not cap integer-rank optimization.
 
 Adaptive search reports every evaluated rank and does not guarantee the exhaustive optimum for
-an arbitrary non-unimodal CV curve. Search approximation and linear-algebra approximation are
-separate. The implemented `svd_solver` policy permits randomized approximation only for the first
-predictor-matrix SVD; response-side factorizations and the coupling SVD remain exact. Automatic
-solver selection is conservative and depends on matrix dimensions and retained-rank fraction, while
-explicit `"full"` remains the reference path. Response-subspace selection remains exact under
+an arbitrary non-unimodal CV curve. Adaptive search approximates candidate coverage, not the linear algebra. All SVDs use the full
+thin factorization. Response-subspace selection remains exact under
 both policies: cross-covariance uses exact SVD of $\mathbf{Z}^{\mathsf T}\mathbf{Y}$, while the
 least-squares policy uses exact reduced QR of $\mathbf{Z}$ followed by exact SVD of
 $\mathbf{Q}_{\mathbf{Z}}^{\mathsf T}\mathbf{Y}$.
 
 ## Cross-validation consequences
 
-Any CV-based selection of $r_\pi$ or $h$ must obey the following theoretical separation:
+Any CV-based selection of $r_\Pi$ or $h$ must obey the following theoretical separation:
 
 1. fit centering and scaling only on the training fold;
 2. derive predictor and response subspaces only from the training fold;
@@ -649,13 +645,13 @@ generator. This capability does not change estimator, search, validation, or rea
 For centered or centered-and-scaled $\mathbf{X}$ and $\mathbf{Y}$:
 
 1. compute a thin SVD of $\mathbf{X}$;
-2. set $\mathbf{\Pi}$ to the leading $r_\pi$ right singular vectors;
-3. form $\mathbf{Z}=\mathbf{X}\mathbf{\Pi}$;
+2. set $\boldsymbol{\Pi}$ to the leading $r_\Pi$ right singular vectors;
+3. form $\mathbf{Z}=\mathbf{X}\boldsymbol{\Pi}$;
 4. compute a thin SVD of $\mathbf{Z}^{\mathsf T}\mathbf{Y}$;
 5. set $\mathbf{C}$ to its leading $h$ right singular vectors;
 6. solve $\mathbf{Z}\mathbf{W}\approx\mathbf{Y}\mathbf{C}$ by least squares;
 7. compute the economical SVD $\mathbf{W}=\mathbf{M}\mathbf{D}\mathbf{N}^{\mathsf T}$;
-8. set $\mathbf{P}=\mathbf{\Pi}\mathbf{M}$ and $\mathbf{Q}=\mathbf{C}\mathbf{N}$;
+8. set $\mathbf{P}=\boldsymbol{\Pi}\mathbf{M}$ and $\mathbf{Q}=\mathbf{C}\mathbf{N}$;
 9. return the factorization and regression map
    $\mathbf{B}_{\mathrm{cs}}=\mathbf{P}\mathbf{D}\mathbf{Q}^{\mathsf T}$.
 
@@ -664,15 +660,15 @@ For centered or centered-and-scaled $\mathbf{X}$ and $\mathbf{Y}$:
 A change to the core theory or its implementation should preserve or explicitly revise all of the
 following:
 
-- $1\le h\le\min(r_\pi,q)$;
-- $r_\pi$ does not exceed predictor numerical rank;
-- $\mathbf{\Pi}^{\mathsf T}\mathbf{\Pi}=\mathbf{I}$;
+- $1\le h\le\min(r_\Pi,q)$;
+- $r_\Pi$ does not exceed predictor numerical rank;
+- $\boldsymbol{\Pi}^{\mathsf T}\boldsymbol{\Pi}=\mathbf{I}$;
 - $\mathbf{C}^{\mathsf T}\mathbf{C}=\mathbf{I}$;
 - $\mathbf{P}^{\mathsf T}\mathbf{P}=\mathbf{I}$;
 - $\mathbf{Q}^{\mathsf T}\mathbf{Q}=\mathbf{I}$;
 - $D_1\ge\cdots\ge D_h\ge0$;
 - $\mathbf{B}_{\mathrm{cs}}=\mathbf{P}\mathbf{D}\mathbf{Q}^{\mathsf T}$;
-- $\mathbf{B}_{\mathrm{cs}}=\mathbf{\Pi}\mathbf{W}\mathbf{C}^{\mathsf T}$;
+- $\mathbf{B}_{\mathrm{cs}}=\boldsymbol{\Pi}\mathbf{W}\mathbf{C}^{\mathsf T}$;
 - predictions from the two factorizations agree;
 - singular-vector signs and repeated-subspace bases are not treated as identifiers;
 - preprocessing used in selection is fit within each training fold;

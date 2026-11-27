@@ -19,7 +19,8 @@ tobacco = load_tobacco()
 X, Y = load_tobacco(return_X_y=True)
 ```
 
-The default result is a `PiPLSDataset` containing read-only model arrays, names, and metadata. The
+The default result is a `PiPLSDataset` containing read-only model arrays, names, and metadata.
+The dataset container restores read-only array storage on a pickle round trip. The
 scikit-learn-style `return_X_y=True` mode returns the same read-only `float64` matrices directly.
 The loaders apply no imputation, centering, scaling, row filtering, or learned preprocessing.
 

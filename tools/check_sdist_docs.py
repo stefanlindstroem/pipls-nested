@@ -28,11 +28,10 @@ def _sha256(path: Path) -> str:
 
 
 def _validate_generated_manifests(generated_root: Path) -> None:
-    manifests = sorted(generated_root.rglob("manifest.json"))
-    if not manifests:
-        raise RuntimeError("Documentation build did not generate figure manifests.")
-
-    for manifest_path in manifests:
+    for group in ("home", "pulp", "quick_start", "synthetic"):
+        manifest_path = generated_root / group / "manifest.json"
+        if not manifest_path.is_file():
+            raise RuntimeError(f"Missing documentation figure manifest: {manifest_path}")
         manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
         figures = manifest.get("figures")
         if not isinstance(figures, list) or not figures:
@@ -56,13 +55,14 @@ def _validate_generated_manifests(generated_root: Path) -> None:
 
 
 def _validate_static_figures(source: Path) -> None:
-    svg = source / "docs" / "assets" / "figures" / "latent_geometry_generator.svg"
-    tex = source / "tools" / "figures" / "latent_geometry_generator.tex"
-    if not svg.is_file():
-        raise RuntimeError(f"Missing committed standalone documentation figure: {svg}")
-    if not tex.is_file():
-        raise RuntimeError(f"Missing standalone documentation figure source: {tex}")
-    ET.parse(svg)
+    for name in ("latent_geometry_generator", "pipls_model_overview"):
+        svg = source / "docs" / "assets" / "figures" / f"{name}.svg"
+        tex = source / "tools" / "figures" / f"{name}.tex"
+        if not svg.is_file():
+            raise RuntimeError(f"Missing committed standalone documentation figure: {svg}")
+        if not tex.is_file():
+            raise RuntimeError(f"Missing standalone documentation figure source: {tex}")
+        ET.parse(svg)
 
 
 def _validate_site(source: Path) -> None:

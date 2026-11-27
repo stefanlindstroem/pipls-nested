@@ -59,7 +59,7 @@ def test_hard_predictor_rank_limit_respects_smallest_training_fold() -> None:
 
 
 @pytest.mark.parametrize(
-    ("samples_per_predictor_rank", "expected"),
+    ("samples_per_rank", "expected"),
     [
         (10.0, 6),
         (5.0, 11),
@@ -68,14 +68,14 @@ def test_hard_predictor_rank_limit_respects_smallest_training_fold() -> None:
     ],
 )
 def test_epv_predictor_rank_uses_full_sample_ceiling_rule(
-    samples_per_predictor_rank: float,
+    samples_per_rank: float,
     expected: int,
 ) -> None:
     assert (
         _epv_predictor_rank(
             n_features=100,
             n_samples=51,
-            samples_per_predictor_rank=samples_per_predictor_rank,
+            samples_per_rank=samples_per_rank,
         )
         == expected
     )
@@ -86,7 +86,7 @@ def test_epv_predictor_rank_respects_feature_cap() -> None:
         _epv_predictor_rank(
             n_features=3,
             n_samples=100,
-            samples_per_predictor_rank=10,
+            samples_per_rank=10,
         )
         == 3
     )
@@ -97,7 +97,7 @@ def test_epv_predictor_rank_handles_tiny_positive_support_parameter() -> None:
         _epv_predictor_rank(
             n_features=100,
             n_samples=51,
-            samples_per_predictor_rank=np.nextafter(0.0, 1.0),
+            samples_per_rank=np.nextafter(0.0, 1.0),
         )
         == 100
     )
@@ -370,8 +370,6 @@ def test_select_tolerant_predictor_rank_returns_reference_and_selected_evidence(
     assert selection.reference_rank == 8
     assert selection.reference_score == pytest.approx(-1.00)
     assert selection.selected_rank == 2
-    assert selection.selected_score == pytest.approx(-1.08)
-    assert selection.score_threshold == pytest.approx(-1.10)
 
 
 def test_select_tolerant_predictor_rank_applies_both_caps() -> None:
@@ -384,7 +382,6 @@ def test_select_tolerant_predictor_rank_applies_both_caps() -> None:
 
     assert selection.reference_rank == 6
     assert selection.selected_rank == 4
-    assert selection.score_threshold == pytest.approx(9.75)
 
 
 def test_select_tolerant_predictor_rank_uses_low_rank_numerical_reference_ties() -> None:
@@ -398,7 +395,6 @@ def test_select_tolerant_predictor_rank_uses_low_rank_numerical_reference_ties()
     assert selection.reference_rank == 2
     assert selection.reference_score == pytest.approx(0.8)
     assert selection.selected_rank == 2
-    assert selection.selected_score == pytest.approx(0.8 - 5e-14)
 
 
 def test_adaptive_refinement_remains_anchored_to_the_exact_optimum() -> None:

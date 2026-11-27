@@ -5,8 +5,6 @@ from dataclasses import FrozenInstanceError
 import numpy as np
 import pytest
 
-import pipls
-import pipls.inspection as inspection
 from pipls.decomposition import PiPLSDecomposition
 from pipls.inspection import pipls_display_factors, prediction_diagnostics
 
@@ -22,29 +20,8 @@ def _decomposition(
         dilation=dilation,
         response_directions=response_directions,
         predictor_numerical_rank=n_components,
-        predictor_numerical_rank_is_exact=True,
         rank_tolerance=1e-12,
-        predictor_svd_solver="full",
     )
-
-
-def test_inspection_names_are_submodule_exports_only() -> None:
-    expected = {
-        "BiplotCoordinates",
-        "LatentStructure",
-        "ObservationDiagnostics",
-        "PiPLSDisplayFactors",
-        "PredictionDiagnostics",
-        "PredictionKind",
-        "pipls_display_factors",
-        "biplot_coordinates",
-        "latent_structure",
-        "observation_diagnostics",
-        "prediction_diagnostics",
-    }
-
-    assert expected <= set(inspection.__all__)
-    assert expected.isdisjoint(pipls.__all__)
 
 
 def test_pipls_display_factors_use_first_largest_predictor_entry_for_sign() -> None:
@@ -210,7 +187,7 @@ def test_prediction_diagnostics_standardize_from_observed_responses() -> None:
     diagnostics = prediction_diagnostics(
         observed,
         predicted,
-        prediction_kind="external test predictions",
+        prediction_kind="external",
     )
 
     expected_center = np.array([3.0, 14.0])
@@ -240,7 +217,7 @@ def test_prediction_diagnostics_standardize_from_observed_responses() -> None:
     )
     np.testing.assert_allclose(diagnostics.standardized_rmse, expected_standardized_rmse)
     np.testing.assert_allclose(diagnostics.response_r2, expected_r2)
-    assert diagnostics.prediction_kind == "external test predictions"
+    assert diagnostics.prediction_kind == "external"
     assert diagnostics.observed.shape == (3, 2)
 
 
@@ -248,7 +225,7 @@ def test_prediction_diagnostics_normalize_vector_inputs_to_two_dimensions() -> N
     diagnostics = prediction_diagnostics(
         np.array([1.0, 3.0, 5.0]),
         np.array([[0.0], [4.0], [5.0]]),
-        prediction_kind="fitted values",
+        prediction_kind="fitted",
     )
 
     assert diagnostics.observed.shape == (3, 1)
@@ -265,7 +242,7 @@ def test_prediction_diagnostics_are_defensive_read_only_copies() -> None:
     diagnostics = prediction_diagnostics(
         observed,
         predicted,
-        prediction_kind="fixed-parameter OOF predictions",
+        prediction_kind="fixed_oof",
     )
 
     for values in (
@@ -298,6 +275,12 @@ def test_prediction_diagnostics_are_defensive_read_only_copies() -> None:
         (np.ones((1, 1)), np.ones((1, 1)), "at least two observations"),
         (np.ones((3, 1)), np.zeros((3, 1)), "constant response columns"),
         (np.array([1.0, np.nan]), np.array([1.0, 2.0]), "finite values"),
+        (np.array([1 + 0j, 2 + 0j]), np.array([1.0, 2.0]), "y_true.*real-valued"),
+        (
+            np.array([1.0, 2.0]),
+            np.array([1.0, np.complex128(2 + 1j)], dtype=object),
+            "y_pred.*real-valued",
+        ),
         (np.ones((2, 1, 1)), np.ones((2, 1, 1)), "one- or two-dimensional"),
     ],
 )
@@ -307,7 +290,7 @@ def test_prediction_diagnostics_reject_invalid_response_inputs(
     message: str,
 ) -> None:
     with pytest.raises(ValueError, match=message):
-        prediction_diagnostics(y_true, y_pred, prediction_kind="fitted values")
+        prediction_diagnostics(y_true, y_pred, prediction_kind="fitted")
 
 
 def test_prediction_diagnostics_reject_unknown_prediction_kind() -> None:
@@ -327,7 +310,7 @@ def test_prediction_diagnostics_handles_representable_extreme_values() -> None:
         diagnostics = prediction_diagnostics(
             observed,
             predicted,
-            prediction_kind="external test predictions",
+            prediction_kind="external",
         )
 
     assert np.all(np.isfinite(diagnostics.response_centers))
@@ -346,7 +329,7 @@ def test_prediction_diagnostics_rejects_unrepresentable_residuals() -> None:
         prediction_diagnostics(
             observed,
             predicted,
-            prediction_kind="external test predictions",
+            prediction_kind="external",
         )
 
 
@@ -355,7 +338,7 @@ def test_prediction_diagnostics_rejects_unrepresentable_response_r2() -> None:
         prediction_diagnostics(
             np.array([-1.0, 1.0]),
             np.array([1.0e308, -1.0e308]),
-            prediction_kind="external test predictions",
+            prediction_kind="external",
         )
 
 
@@ -374,6 +357,6 @@ def test_nested_oof_prediction_provenance() -> None:
     diagnostics = prediction_diagnostics(
         np.array([1.0, 2.0, 4.0]),
         np.array([1.1, 2.2, 3.9]),
-        prediction_kind="nested OOF predictions",
+        prediction_kind="nested_oof",
     )
-    assert diagnostics.prediction_kind == "nested OOF predictions"
+    assert diagnostics.prediction_kind == "nested_oof"

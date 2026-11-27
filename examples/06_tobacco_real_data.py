@@ -10,11 +10,11 @@ from matplotlib.ticker import MaxNLocator
 from numpy.typing import NDArray
 from sklearn.model_selection import KFold, cross_validate
 
-from pipls import PiPLSRegression, PiPLSSearchCV
+from pipls import PiPLSSearchCV
 from pipls.component_path import (
-    PiPLSComponentPath,
-    PiPLSPredictorRankProfile,
-    PiPLSSelection,
+    ComponentPath,
+    PredictorRankProfile,
+    Selection,
 )
 from pipls.datasets import load_tobacco
 from pipls.inspection import (
@@ -28,8 +28,8 @@ from pipls.inspection import (
     prediction_diagnostics,
 )
 from pipls.metrics import neg_response_standardized_mse
-from pipls.selection import CVRank, FixedRank, MinimumCVMSE
-from pipls.validation import PiPLSOOFReport
+from pipls.selection import CVRank, MinimumCVMSE
+from pipls.validation import OOFReport
 
 ANALYSIS_DIR = Path(__file__).resolve().parent / "results" / "tobacco_post_analysis"
 DISPLAY_COMPONENT_COUNT = 4
@@ -50,15 +50,8 @@ def main() -> None:
         for start in range(0, len(response_names), RESPONSES_PER_PAGE)
     )
 
-    # Optimize predictor rank, but use a 20% tolerance to prefer a smaller
-    # spectral subspace when its CV performance remains close to the conditional
-    # optimum. Component-count parsimony is configured separately.
+    # Prefer smaller ranks within 20% of the reference CV score magnitude.
     search = PiPLSSearchCV(
-        estimator=PiPLSRegression(
-            n_components=1,
-            rank_selection=FixedRank(1),
-            svd_solver="full",
-        ),
         rank_selection=CVRank(
             search_method="adaptive",
             relative_tolerance=PREDICTOR_RANK_RELATIVE_TOLERANCE,
@@ -66,8 +59,7 @@ def main() -> None:
         component_selection=MinimumCVMSE(relative_tolerance=COMPONENT_RELATIVE_TOLERANCE),
         n_jobs=4,
         cv=CV,
-    )
-    search.fit(X, Y)
+    ).fit(X, Y)
     path = search.component_path_
     selection = search.selection_
     rank_profile = search.predictor_rank_profile(selection.n_components)
@@ -79,7 +71,7 @@ def main() -> None:
         scoring=neg_response_standardized_mse,
         return_estimator=True, return_indices=True, error_score="raise",
     )
-    conditional = PiPLSOOFReport.from_cv_results(results, X, Y)
+    conditional = OOFReport.from_cv_results(results, X, Y)
     del results
     minimum = selection.reference_minimum
     component_cv_mse_threshold = selection.cv_mse_threshold
@@ -98,19 +90,18 @@ def main() -> None:
     display_components = tuple(
         range(min(DISPLAY_COMPONENT_COUNT, selection.n_components))
     )
-    oof_predictions = conditional.oof_predictions
     diagnostics = prediction_diagnostics(
         Y,
-        oof_predictions,
-        prediction_kind="selection-conditioned OOF predictions",
+        conditional.oof_predictions,
+        prediction_kind="selection_conditioned_oof",
     )
 
-    # Calculate immutable fitted-model inspection results.
+    # Inspect the fitted model.
     factors = pipls_display_factors(model.decomposition_)
     structure = latent_structure(model)
     observations = observation_diagnostics(model, X)
 
-    # Render the final reports from completed public result objects.
+    # Render the results.
     _plot_component_path(
         path,
         minimum,
@@ -131,8 +122,7 @@ def main() -> None:
         factors,
         wavenumbers,
         response_names,
-        selected_n_components=selection.n_components,
-        selected_predictor_rank=selection.predictor_rank,
+        selected_predictor_rank=model.predictor_rank_,
         output_path=ANALYSIS_DIR / "pipls_factors.pdf",
     )
     _write_prediction_diagnostics_report(
@@ -147,7 +137,6 @@ def main() -> None:
         wavenumbers,
         response_names,
         display_components,
-        selected_n_components=selection.n_components,
         output_path=ANALYSIS_DIR / "latent_structure.pdf",
     )
     _write_coefficients_report(
@@ -177,18 +166,18 @@ def main() -> None:
     )
     print(
         "Final Π-PLS model: "
-        f"n_components={model.n_components}, predictor_rank={selection.predictor_rank}"
+        f"n_components={model.n_components}, predictor_rank={model.predictor_rank_}"
     )
     print(f"Wrote PDF figures to {ANALYSIS_DIR}")
 
 
-# Rendering helpers follow the modeling workflow.
+# Rendering helpers.
 
 
 def _plot_component_path(
-    path: PiPLSComponentPath,
-    minimum: PiPLSSelection,
-    selected: PiPLSSelection,
+    path: ComponentPath,
+    minimum: Selection,
+    selected: Selection,
     *,
     cv_mse_threshold: float,
     component_relative_tolerance: float,
@@ -200,14 +189,14 @@ def _plot_component_path(
     )
     axis.errorbar(
         path.n_components,
-        path.cv_mse_mean,
-        yerr=path.cv_mse_std,
+        path.mean_cv_mse,
+        yerr=path.std_cv_mse,
         fmt="o-",
         capsize=4,
     )
     axis.scatter(
         [minimum.n_components],
-        [minimum.cv_mse_mean],
+        [minimum.mean_cv_mse],
         marker="X",
         color="0.35",
         s=70,
@@ -229,7 +218,7 @@ def _plot_component_path(
     )
     axis.scatter(
         [selected.n_components],
-        [selected.cv_mse_mean],
+        [selected.mean_cv_mse],
         marker="D",
         color="tab:orange",
         s=70,
@@ -246,7 +235,7 @@ def _plot_component_path(
     axis.set_title(r"Tobacco $\Pi$-PLS component path")
     axis.set_xticks(path.n_components)
     upper = max(
-        float(np.max(path.cv_mse_mean + path.cv_mse_std)),
+        float(np.max(path.mean_cv_mse + path.std_cv_mse)),
         float(cv_mse_threshold),
     )
     axis.set_ylim(0.0, max(1.0, 1.05 * upper))
@@ -257,7 +246,7 @@ def _plot_component_path(
 
 
 def _plot_predictor_rank_profile(
-    profile: PiPLSPredictorRankProfile,
+    profile: PredictorRankProfile,
     *,
     cv_mse_threshold: float,
     predictor_rank_relative_tolerance: float,
@@ -271,14 +260,14 @@ def _plot_predictor_rank_profile(
     )
     axis.errorbar(
         profile.predictor_rank,
-        profile.cv_mse_mean,
-        yerr=profile.cv_mse_std,
+        profile.mean_cv_mse,
+        yerr=profile.std_cv_mse,
         fmt="o-",
         capsize=4,
     )
     axis.scatter(
         [reference.predictor_rank],
-        [reference.cv_mse_mean],
+        [reference.mean_cv_mse],
         marker="X",
         color="0.35",
         s=70,
@@ -297,7 +286,7 @@ def _plot_predictor_rank_profile(
     )
     axis.scatter(
         [selected.predictor_rank],
-        [selected.cv_mse_mean],
+        [selected.mean_cv_mse],
         marker="D",
         color="tab:orange",
         s=70,
@@ -315,7 +304,7 @@ def _plot_predictor_rank_profile(
     )
     axis.xaxis.set_major_locator(MaxNLocator(nbins=8, integer=True))
     upper = max(
-        float(np.max(profile.cv_mse_mean + profile.cv_mse_std)),
+        float(np.max(profile.mean_cv_mse + profile.std_cv_mse)),
         float(cv_mse_threshold),
     )
     axis.set_ylim(0.0, max(1.0, 1.05 * upper))
@@ -330,7 +319,6 @@ def _plot_pipls_factors(
     wavenumbers: NDArray[np.float64],
     response_names: list[str],
     *,
-    selected_n_components: int,
     selected_predictor_rank: int,
     output_path: Path,
 ) -> None:
@@ -340,13 +328,12 @@ def _plot_pipls_factors(
         figsize=(12.0, 9.0),
         layout="constrained",
     )
-    components = tuple(range(factors.n_components))
-    component_labels = [f"Component {component + 1}" for component in components]
-    for component, label in zip(components, component_labels, strict=True):
+    n_components = factors.n_components
+    for component in range(n_components):
         axes[0, 0].plot(
             wavenumbers,
             factors.predictor_directions[:, component],
-            label=label,
+            label=f"Component {component + 1}",
         )
     axes[0, 0].axhline(0.0, linewidth=0.8, linestyle="--", color="0.45")
     axes[0, 0].set_xlim(float(wavenumbers[0]), float(wavenumbers[-1]))
@@ -354,28 +341,28 @@ def _plot_pipls_factors(
     axes[0, 0].set_ylabel(r"Predictor direction $P_{:k}$")
     axes[0, 0].legend()
 
-    dilation_positions = np.arange(factors.n_components)
+    dilation_positions = np.arange(n_components)
     axes[0, 1].bar(dilation_positions, factors.dilation)
     axes[0, 1].set_xticks(dilation_positions)
-    axes[0, 1].set_xticklabels(np.arange(1, factors.n_components + 1))
+    axes[0, 1].set_xticklabels(np.arange(1, n_components + 1))
     axes[0, 1].set_xlabel("Component")
     axes[0, 1].set_ylabel(r"Dilation $D_k$")
 
     response_positions = np.arange(len(response_names))
-    response_width = 0.8 / factors.n_components
-    for component, label in zip(components, component_labels, strict=True):
-        offset = (component - (factors.n_components - 1) / 2.0) * response_width
+    response_width = 0.8 / n_components
+    for component in range(n_components):
+        offset = (component - (n_components - 1) / 2.0) * response_width
         axes[1, 0].bar(
             response_positions + offset,
             factors.response_directions[:, component],
             width=response_width,
-            label=label,
+            label=f"Component {component + 1}",
         )
         axes[1, 1].bar(
             response_positions + offset,
             factors.weighted_response_directions[:, component],
             width=response_width,
-            label=label,
+            label=f"Component {component + 1}",
         )
     for axis, ylabel in (
         (axes[1, 0], r"Response direction $Q_{:k}$"),
@@ -389,7 +376,7 @@ def _plot_pipls_factors(
         axis.legend()
     figure.suptitle(
         r"Tobacco $\Pi$-PLS factors "
-        f"({selected_n_components} components, predictor rank {selected_predictor_rank})"
+        f"({n_components} components, predictor rank {selected_predictor_rank})"
     )
     figure.savefig(output_path)
     plt.close(figure)
@@ -451,9 +438,9 @@ def _write_prediction_diagnostics_report(
             axes[0].set_ylim(identity_limits)
             axes[0].set_aspect("equal", adjustable="box")
             axes[0].set_xlabel("Observed response (standardized)")
-            cv_label = (
-                "Nested CV" if diagnostics.prediction_kind == "nested OOF predictions" else "CV"
-            )
+            nested = diagnostics.prediction_kind == "nested_oof"
+            cv_label = "Nested CV" if nested else "CV"
+            prediction_label = "Nested CV" if nested else "selection-conditioned CV"
             axes[0].set_ylabel(f"{cv_label}-predicted response (standardized)")
             axes[1].axhline(0.0, linewidth=1.0, linestyle="--", color="0.35")
             axes[1].set_xlabel(f"{cv_label}-predicted response (standardized)")
@@ -475,9 +462,9 @@ def _write_prediction_diagnostics_report(
                 axes[0].legend()
                 axes[1].legend()
             figure.suptitle(
-                rf"Tobacco $\Pi$-PLS prediction diagnostics — "
+                r"Tobacco $\Pi$-PLS prediction diagnostics — "
                 f"response page {page_number}/{len(response_pages)} — "
-                f"{cv_label} predictions"
+                f"{prediction_label}"
             )
             report.savefig(figure)
             plt.close(figure)
@@ -490,7 +477,6 @@ def _plot_latent_structure(
     response_names: list[str],
     display_components: tuple[int, ...],
     *,
-    selected_n_components: int,
     output_path: Path,
 ) -> None:
     figure, axes = plt.subplots(
@@ -499,7 +485,7 @@ def _plot_latent_structure(
         figsize=(12.0, 9.0),
         layout="constrained",
     )
-    if selected_n_components >= 2:
+    if structure.n_components >= 2:
         axes[0, 0].scatter(
             structure.x_scores[:, 0],
             structure.x_scores[:, 1],
@@ -526,6 +512,7 @@ def _plot_latent_structure(
             label=f"Component {component + 1}",
         )
     axes[0, 1].axhline(0.0, linewidth=0.8, linestyle="--", color="0.45")
+    axes[0, 1].set_xlim(float(wavenumbers[0]), float(wavenumbers[-1]))
     axes[0, 1].set_xlabel("Wavenumber (cm$^{-1}$)")
     axes[0, 1].set_ylabel("X loading")
     axes[0, 1].legend()
@@ -581,6 +568,7 @@ def _write_coefficients_report(
                     label=response_names[response],
                 )
             axis.axhline(0.0, linewidth=0.8, linestyle="--", color="0.45")
+            axis.set_xlim(float(wavenumbers[0]), float(wavenumbers[-1]))
             axis.set_xlabel("Wavenumber (cm$^{-1}$)")
             axis.set_ylabel("Regression coefficient")
             axis.set_title(

@@ -62,47 +62,48 @@ def test_constructor_preserves_candidate_configuration():
     assert cloned.candidates == candidates
 
 
-@pytest.mark.parametrize("factory", [FixedRank, FixedComponents])
-@pytest.mark.parametrize("value", [0, -1, True, np.bool_(True), 1.5, "2"])
+# Exercise shared validation exhaustively once and check each additional caller.
+@pytest.mark.parametrize(
+    ("factory", "value"),
+    [(FixedRank, value) for value in (0, -1, True, np.bool_(True), 1.5, "2")]
+    + [(FixedComponents, 0)],
+)
 def test_invalid_fixed_values(factory, value):
     with pytest.raises(ValueError):
         factory(value)._validate()
 
 
-@pytest.mark.parametrize("value", [0, 1, -2, True, np.nan, np.inf, "5"])
+@pytest.mark.parametrize("value", [0, 1, -2, True, np.nan, np.inf, "5", 10**400])
 def test_invalid_epv_coefficient(value):
     with pytest.raises(ValueError, match="samples_per_rank"):
         EPVRank(value)._validate()
 
 
-@pytest.mark.parametrize("factory", [CVRank, MinimumCVMSE, BestScore])
-@pytest.mark.parametrize("values", [[], [1, 1], [0], [True, 2], [1.0], "bad", None, [[1]]])
+@pytest.mark.parametrize(
+    ("factory", "values"),
+    [(CVRank, values) for values in ([], [1, 1], [0], [True, 2], [1.0], "bad", None, [[1]])]
+    + [(MinimumCVMSE, []), (BestScore, [])],
+)
 def test_invalid_candidates(factory, values):
     with pytest.raises(ValueError, match="candidates"):
         factory(values)._validate()
 
 
-@pytest.mark.parametrize("factory", [CVRank, MinimumCVMSE])
 @pytest.mark.parametrize(
-    "kwargs",
-    [
-        {"relative_tolerance": -1},
-        {"relative_tolerance": np.inf},
-        {"relative_tolerance": True},
-        {"absolute_tolerance": np.nan},
-        {"absolute_tolerance": -np.inf},
-        {"absolute_tolerance": -1},
-    ],
+    ("factory", "keyword", "value"),
+    [(CVRank, "relative_tolerance", value) for value in (-1, np.inf, np.nan, True, 10**400)]
+    + [(CVRank, "absolute_tolerance", value) for value in (np.nan, -np.inf, -1, False, 10**400)]
+    + [(MinimumCVMSE, "relative_tolerance", -1), (MinimumCVMSE, "absolute_tolerance", -1)],
 )
-def test_invalid_tolerances(factory, kwargs):
+def test_invalid_tolerances(factory, keyword, value):
     with pytest.raises(ValueError, match="tolerance"):
-        factory(**kwargs)._validate()
+        factory(**{keyword: value})._validate()
 
 
 @pytest.mark.parametrize("factory", [CVRank, EPVRank])
 def test_invalid_rank_cap(factory):
-    with pytest.raises(ValueError, match="max_predictor_rank"):
-        factory(max_predictor_rank=0)._validate()
+    with pytest.raises(ValueError, match="max_rank"):
+        factory(max_rank=0)._validate()
 
 
 def test_invalid_search_method():

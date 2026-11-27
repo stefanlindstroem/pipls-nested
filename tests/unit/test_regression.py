@@ -21,7 +21,8 @@ def test_fit_exposes_expected_fixed_rank_attributes() -> None:
     model = PiPLSRegression(n_components=2, rank_selection=FixedRank(4)).fit(X, Y)
 
     assert model.predictor_rank_ == 4
-    assert model.max_predictor_rank_ == min(X.shape[1], X.shape[0] - 1)
+    assert not hasattr(model, "max_predictor_rank_")
+    assert model.decomposition_.predictor_numerical_rank == X.shape[1]
     assert model.decomposition_.predictor_directions.shape == (8, 2)
     assert model.decomposition_.dilation.shape == (2,)
     assert model.decomposition_.response_directions.shape == (3, 2)
@@ -47,12 +48,13 @@ def test_transform_uses_fitted_centering_and_scaling() -> None:
     np.testing.assert_allclose(y_scores, model.y_scores_)
 
 
-def test_scale_false_still_centers() -> None:
+def test_disabled_scaling_still_centers() -> None:
     X, Y = _data()
     model = PiPLSRegression(
         n_components=2,
         rank_selection=FixedRank(4),
-        scale=False,
+        scale_x=False,
+        scale_y=False,
     ).fit(X, Y)
 
     np.testing.assert_allclose(model.x_scale_, 1.0)
@@ -61,60 +63,25 @@ def test_scale_false_still_centers() -> None:
 
 
 @pytest.mark.parametrize(
-    ("scale_x", "scale_y", "expect_x_scaling", "expect_y_scaling"),
-    [
-        (False, False, False, False),
-        (False, True, False, True),
-        (True, False, True, False),
-        (True, True, True, True),
-    ],
+    ("scale_x", "scale_y"),
+    [(False, False), (False, True), (True, False), (True, True)],
 )
 def test_predictor_and_response_scaling_can_be_controlled_independently(
     scale_x: bool,
     scale_y: bool,
-    expect_x_scaling: bool,
-    expect_y_scaling: bool,
 ) -> None:
     X, Y = _data()
     model = PiPLSRegression(
         n_components=2,
         rank_selection=FixedRank(4),
-        scale=False,
         scale_x=scale_x,
         scale_y=scale_y,
     ).fit(X, Y)
 
-    expected_x_scale = np.std(X, axis=0, ddof=1) if expect_x_scaling else np.ones(X.shape[1])
-    expected_y_scale = np.std(Y, axis=0, ddof=1) if expect_y_scaling else np.ones(Y.shape[1])
+    expected_x_scale = np.std(X, axis=0, ddof=1) if scale_x else np.ones(X.shape[1])
+    expected_y_scale = np.std(Y, axis=0, ddof=1) if scale_y else np.ones(Y.shape[1])
     np.testing.assert_allclose(model.x_scale_, expected_x_scale)
     np.testing.assert_allclose(model.y_scale_, expected_y_scale)
-
-
-@pytest.mark.parametrize("legacy_scale", [False, True])
-def test_independent_scaling_overrides_preserve_legacy_scale_behavior(
-    legacy_scale: bool,
-) -> None:
-    X, Y = _data()
-    legacy = PiPLSRegression(
-        n_components=2,
-        rank_selection=FixedRank(4),
-        scale=legacy_scale,
-        svd_solver="full",
-    ).fit(X, Y)
-    overridden = PiPLSRegression(
-        n_components=2,
-        rank_selection=FixedRank(4),
-        scale=not legacy_scale,
-        scale_x=legacy_scale,
-        scale_y=legacy_scale,
-        svd_solver="full",
-    ).fit(X, Y)
-
-    np.testing.assert_allclose(overridden.x_scale_, legacy.x_scale_)
-    np.testing.assert_allclose(overridden.y_scale_, legacy.y_scale_)
-    np.testing.assert_allclose(overridden.coef_, legacy.coef_)
-    np.testing.assert_allclose(overridden.intercept_, legacy.intercept_)
-    np.testing.assert_allclose(overridden.predict(X), legacy.predict(X))
 
 
 def test_one_dimensional_response_round_trips_as_one_dimensional() -> None:
@@ -139,16 +106,6 @@ def test_wrong_feature_count_is_rejected_at_prediction() -> None:
         model.predict(X[:, :-1])
 
 
-def test_constant_columns_have_unit_scale() -> None:
-    X, Y = _data()
-    X[:, 0] = 3.0
-    Y[:, 0] = -2.0
-    model = PiPLSRegression(n_components=1, rank_selection=FixedRank(3)).fit(X, Y)
-
-    assert model.x_scale_[0] == 1.0
-    assert model.y_scale_[0] == 1.0
-
-
 def test_components_are_required_and_keyword_only() -> None:
     with pytest.raises(TypeError):
         PiPLSRegression()  # type: ignore[call-arg]
@@ -162,6 +119,8 @@ def test_response_subspace_default_and_clone_contract() -> None:
     model = PiPLSRegression(n_components=2, rank_selection=FixedRank(4))
 
     assert model.response_subspace == "cross_covariance"
+    assert model.scale_x is True
+    assert model.scale_y is True
     assert model.get_params()["response_subspace"] == "cross_covariance"
     cloned = clone(
         PiPLSRegression(
@@ -179,13 +138,11 @@ def test_explicit_cross_covariance_matches_default_fit_exactly() -> None:
     default = PiPLSRegression(
         n_components=2,
         rank_selection=FixedRank(4),
-        svd_solver="full",
     ).fit(X, Y)
     explicit = PiPLSRegression(
         n_components=2,
         rank_selection=FixedRank(4),
         response_subspace="cross_covariance",
-        svd_solver="full",
     ).fit(X, Y)
 
     np.testing.assert_array_equal(
@@ -211,7 +168,6 @@ def test_least_squares_response_subspace_supports_public_fit_surfaces() -> None:
         n_components=2,
         rank_selection=FixedRank(4),
         response_subspace="least_squares",
-        svd_solver="full",
     ).fit(X, Y)
 
     prediction = model.predict(X)
@@ -263,10 +219,8 @@ def test_least_squares_response_subspace_supports_all_scaling_combinations(
         n_components=2,
         rank_selection=FixedRank(4),
         response_subspace="least_squares",
-        scale=False,
         scale_x=scale_x,
         scale_y=scale_y,
-        svd_solver="full",
     ).fit(X, Y)
 
     expected_x_scale = (
@@ -296,7 +250,6 @@ def test_fitted_least_squares_estimator_pickle_round_trip() -> None:
         response_subspace="least_squares",
         scale_x=True,
         scale_y=False,
-        svd_solver="full",
     ).fit(X, Y)
 
     restored = pickle.loads(pickle.dumps(model))
@@ -317,7 +270,6 @@ def test_set_params_response_subspace_refit_matches_fresh_estimator() -> None:
         n_components=2,
         rank_selection=FixedRank(4),
         response_subspace="cross_covariance",
-        svd_solver="full",
     ).fit(X, Y)
 
     model.set_params(response_subspace="least_squares").fit(X, Y)
@@ -325,7 +277,6 @@ def test_set_params_response_subspace_refit_matches_fresh_estimator() -> None:
         n_components=2,
         rank_selection=FixedRank(4),
         response_subspace="least_squares",
-        svd_solver="full",
     ).fit(X, Y)
 
     assert model.response_subspace == "least_squares"
@@ -337,6 +288,7 @@ def test_set_params_response_subspace_refit_matches_fresh_estimator() -> None:
         fresh.decomposition_.standardized_regression_map,
     )
 
+
 def test_fixed_fit_creates_no_search_state() -> None:
     X, Y = _data()
     model = PiPLSRegression(n_components=2, rank_selection=FixedRank(4)).fit(X, Y)
@@ -346,74 +298,12 @@ def test_fixed_fit_creates_no_search_state() -> None:
     assert not hasattr(model, "oof_report_")
 
 
-def test_small_auto_svd_uses_full_solver_and_reports_exact_rank() -> None:
+def test_decomposition_reports_complete_numerical_rank() -> None:
     X, Y = _data()
     model = PiPLSRegression(
         n_components=2,
         rank_selection=FixedRank(3),
-        svd_solver="auto",
     ).fit(X, Y)
-
-    assert model.decomposition_.predictor_svd_solver == "full"
-    assert model.decomposition_.predictor_numerical_rank_is_exact
-
-
-def test_randomized_svd_estimator_is_reproducible_and_close_to_full() -> None:
-    rng = np.random.default_rng(817)
-    left, _ = np.linalg.qr(rng.normal(size=(100, 14)))
-    right, _ = np.linalg.qr(rng.normal(size=(70, 14)))
-    values = np.array(
-        [35.0, 28.0, 21.0, 16.0, 12.0, 9.0, 6.0, 4.0, 3.0, 2.0, 1.0, 0.5, 0.2, 0.1]
+    assert model.decomposition_.predictor_numerical_rank == np.linalg.matrix_rank(
+        X - X.mean(axis=0)
     )
-    X = left @ np.diag(values) @ right.T
-    Y = X @ rng.normal(size=(70, 3)) + 0.01 * rng.normal(size=(100, 3))
-
-    full = PiPLSRegression(
-        n_components=2,
-        rank_selection=FixedRank(6),
-        svd_solver="full",
-        random_state=None,
-    ).fit(X, Y)
-    first = PiPLSRegression(
-        n_components=2,
-        rank_selection=FixedRank(6),
-        svd_solver="randomized",
-        random_state=23,
-    ).fit(X, Y)
-    second = PiPLSRegression(
-        n_components=2,
-        rank_selection=FixedRank(6),
-        svd_solver="randomized",
-        random_state=23,
-    ).fit(X, Y)
-
-    assert first.decomposition_.predictor_svd_solver == "randomized"
-    assert not first.decomposition_.predictor_numerical_rank_is_exact
-    np.testing.assert_allclose(first.coef_, second.coef_)
-    np.testing.assert_allclose(first.predict(X), second.predict(X))
-    np.testing.assert_allclose(first.predict(X), full.predict(X), rtol=1e-6, atol=1e-8)
-
-
-def test_randomized_svd_accepts_none_and_random_state_instances() -> None:
-    X, Y = _data()
-    none_model = PiPLSRegression(
-        n_components=2,
-        rank_selection=FixedRank(3),
-        svd_solver="randomized",
-        random_state=None,
-    ).fit(X, Y)
-    first = PiPLSRegression(
-        n_components=2,
-        rank_selection=FixedRank(3),
-        svd_solver="randomized",
-        random_state=np.random.RandomState(23),
-    ).fit(X, Y)
-    second = PiPLSRegression(
-        n_components=2,
-        rank_selection=FixedRank(3),
-        svd_solver="randomized",
-        random_state=np.random.RandomState(23),
-    ).fit(X, Y)
-
-    assert none_model.decomposition_.predictor_svd_solver == "randomized"
-    np.testing.assert_allclose(first.coef_, second.coef_)

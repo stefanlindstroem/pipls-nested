@@ -72,7 +72,7 @@ def test_singleton_cv_rank_has_optimization_evidence(data):
     search = PiPLSSearchCV(
         rank_selection=CVRank([9]), component_selection=FixedComponents(2), cv=5
     ).fit(X, y)
-    assert search.select().predictor_rank_policy == "optimized"
+    assert search.select().predictor_rank_policy == "cv"
     assert search.predictor_rank_profile(2).predictor_rank.tolist() == [9]
 
 
@@ -99,3 +99,24 @@ def test_post_search_subset_preserves_provenance(data, factory, monkeypatch):
     with pytest.raises(ValueError, match="not compatible"):
         search.fit_selected(X, y, selection=replace(selected, component_candidates=(3, 2)))
     assert search.fit_selected(X, y).selection_ is search.selection_
+
+
+def test_integer_candidates_normalized_before_domain_resolution(data):
+    X, y = data
+    ranks = [np.uint64(4), 2]
+    counts = [np.uint64(2), 1]
+    search = PiPLSSearchCV(
+        rank_selection=CVRank(ranks), component_selection=MinimumCVMSE(counts), cv=3
+    )
+    assert search.rank_selection.candidates is ranks
+    assert search.component_selection.candidates is counts
+    search.fit(X, y)
+    np.testing.assert_array_equal(search.cv_results_["predictor_rank"], [2, 4, 2, 4])
+    np.testing.assert_array_equal(search.cv_results_["n_components"], [1, 1, 2, 2])
+    assert ranks == [4, 2]
+    assert counts == [2, 1]
+    # Neither unsigned wrapping nor conversion overflow may admit an infeasible rank.
+    for invalid in (np.uint64(2**64 - 1), 2**64 + 1):
+        search.set_params(rank_selection=CVRank([1, invalid]))
+        with pytest.raises(ValueError, match=r"rank_selection.candidates values must lie in"):
+            search.fit(X, y)

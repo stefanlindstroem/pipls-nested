@@ -8,159 +8,93 @@ from pathlib import Path
 
 import pytest
 
-
-def _repository_root() -> Path:
-    return Path(__file__).resolve().parents[1]
+from tools.create_snapshot import _package_version, create_snapshot
 
 
-def _commit(root: Path, message: str) -> None:
-    subprocess.run(
-        ["git", "commit", "--quiet", "-m", message],
-        cwd=root,
-        check=True,
-    )
+def _git(root: Path, *args: str) -> None:
+    subprocess.run(["git", "-C", str(root), *args], check=True, capture_output=True)
 
 
-def _create_snapshot_test_repository(path: Path) -> Path:
-    root = path / "repository"
+@pytest.fixture
+def repository(tmp_path: Path) -> Path:
+    root = tmp_path / "repository"
+    source = Path(__file__).resolve().parents[1]
     (root / "tools").mkdir(parents=True)
-    shutil.copy2(
-        _repository_root() / "tools" / "create_snapshot.py",
-        root / "tools" / "create_snapshot.py",
+    shutil.copy2(source / "tools" / "create_snapshot.py", root / "tools")
+    shutil.copy2(source / ".gitignore", root)
+    (root / "README.md").touch()
+    # The snapshot must not execute package initialization.
+    (root / "src" / "pipls").mkdir(parents=True)
+    (root / "src" / "pipls" / "__init__.py").write_text(
+        'raise RuntimeError("Package import is not required")\n__version__ = "1.0"\n'
     )
-    (root / "README.md").write_text("# Snapshot fixture\n", encoding="utf-8")
-    (root / ".gitignore").write_text(
-        "\n".join(
-            (
-                "__pycache__/",
-                "*.py[cod]",
-                ".pytest_cache/",
-                ".mypy_cache/",
-                ".ruff_cache/",
-                ".coverage",
-                "coverage.xml",
-                "htmlcov/",
-                "build/",
-                "dist/",
-                "*.egg-info/",
-                "docs/_build/",
-                "docs/assets/generated/",
-                "site/",
-                "examples/results/*",
-                "!examples/results/.gitkeep",
-                "!examples/results/*/",
-                "!examples/results/*/.gitkeep",
-                "*-snapshot.tar.gz",
-                "",
-            )
-        ),
-        encoding="utf-8",
-    )
-
-    result_directories = (
-        "examples/results",
-        "examples/results/pls_path_comparison",
-        "examples/results/synthetic_tutorial",
-        "examples/results/pulp_post_analysis",
-        "examples/results/sugarcane_post_analysis",
-        "examples/results/tobacco_post_analysis",
-    )
-    for relative in result_directories:
+    for relative in ("examples/results", "examples/results/pulp_post_analysis"):
         directory = root / relative
         directory.mkdir(parents=True, exist_ok=True)
         (directory / ".gitkeep").touch()
-
-    subprocess.run(["git", "init", "--quiet"], cwd=root, check=True)
-    subprocess.run(
-        ["git", "config", "user.email", "snapshot@example.invalid"],
-        cwd=root,
-        check=True,
-    )
-    subprocess.run(
-        ["git", "config", "user.name", "Snapshot Test"],
-        cwd=root,
-        check=True,
-    )
-    subprocess.run(["git", "add", "-A"], cwd=root, check=True)
-    _commit(root, "Create snapshot fixture")
+    _git(root, "init", "--quiet")
+    _git(root, "config", "user.email", "snapshot@example.invalid")
+    _git(root, "config", "user.name", "Snapshot Test")
+    _git(root, "add", "-A")
+    _git(root, "commit", "--quiet", "-m", "Create snapshot fixture")
     return root
 
 
-def _run_snapshot(root: Path, archive: Path) -> subprocess.CompletedProcess[str]:
-    return subprocess.run(
-        [sys.executable, str(root / "tools" / "create_snapshot.py"), str(archive)],
-        cwd=root,
-        check=False,
-        capture_output=True,
-        text=True,
+def _create_artifacts(root: Path, paths: tuple[str, ...]) -> None:
+    for relative in paths:
+        artifact = root / relative
+        artifact.parent.mkdir(parents=True, exist_ok=True)
+        artifact.touch()
+
+
+def test_snapshot_archives_committed_tree_but_not_ignored_outputs(repository, tmp_path):
+    ignored = (
+        ".pytest_cache/state",
+        "__pycache__/module.cpython-310.pyc",
+        "docs/assets/generated/tutorial.svg",
+        "site/index.html",
+        "build/lib/pipls.py",
+        "examples/results/pulp_post_analysis/generated.pdf",
     )
-
-
-def test_snapshot_has_committed_repository_contents_at_archive_root(tmp_path: Path) -> None:
-    root = _create_snapshot_test_repository(tmp_path)
-    archive = root / "fixture-snapshot.tar.gz"
-
-    completed = _run_snapshot(root, archive)
+    _create_artifacts(repository, ignored)
+    archive = tmp_path / "snapshot.tar.gz"
+    with tarfile.open(archive, "w:gz") as handle:
+        handle.add(repository / "README.md", arcname="previous_snapshot")
+    assert _package_version(repository) == "1.0"
+    completed = subprocess.run(
+        [sys.executable, "-S", str(repository / "tools" / "create_snapshot.py"), str(archive)],
+        cwd=repository, capture_output=True, text=True, check=False,
+    )
     assert completed.returncode == 0, completed.stderr
-
     with tarfile.open(archive, "r:gz") as handle:
-        members = handle.getmembers()
-        names = {member.name.removeprefix("./") for member in members}
-        metadata_member = handle.extractfile("SNAPSHOT_INFO")
-        assert metadata_member is not None
-        metadata = metadata_member.read().decode("utf-8")
-
-    commit = subprocess.run(
-        ["git", "rev-parse", "HEAD"],
-        cwd=root,
-        check=True,
-        capture_output=True,
-        text=True,
-    ).stdout.strip()
-    assert "README.md" in names
-    assert "SNAPSHOT_INFO" in names
-    assert not any(name.startswith(f"{root.name}/") for name in names)
-    assert f"commit: {commit}" in metadata
-    assert "dirty: false" in metadata
-
-    expected_placeholders = {
-        "examples/results/.gitkeep",
-        "examples/results/pls_path_comparison/.gitkeep",
-        "examples/results/synthetic_tutorial/.gitkeep",
+        names = {member.name for member in handle.getmembers()}
+    assert {
+        "README.md", "SNAPSHOT_INFO", "examples/results/.gitkeep",
         "examples/results/pulp_post_analysis/.gitkeep",
-        "examples/results/sugarcane_post_analysis/.gitkeep",
-        "examples/results/tobacco_post_analysis/.gitkeep",
-    }
-    archived_results = {
-        member.name.removeprefix("./")
-        for member in members
-        if member.isfile()
-        and member.name.removeprefix("./").startswith("examples/results/")
-    }
-    assert archived_results == expected_placeholders
+    } <= names
+    assert not any(name.startswith(f"{repository.name}/") for name in names)
+    assert set(ignored).isdisjoint(names)
+    assert "previous_snapshot" not in names
 
 
 @pytest.mark.parametrize("state", ["modified", "staged", "untracked"])
-def test_snapshot_refuses_dirty_worktrees(tmp_path: Path, state: str) -> None:
-    root = _create_snapshot_test_repository(tmp_path)
+def test_snapshot_refuses_dirty_worktrees(repository, tmp_path, monkeypatch, state):
+    monkeypatch.chdir(repository)
     if state == "untracked":
-        (root / "notes.txt").write_text("untracked\n", encoding="utf-8")
+        (repository / "notes.txt").touch()
     else:
-        (root / "README.md").write_text(f"# {state}\n", encoding="utf-8")
+        (repository / "README.md").write_text("modified\n")
         if state == "staged":
-            subprocess.run(["git", "add", "README.md"], cwd=root, check=True)
-
-    archive = tmp_path / f"{state}.tar.gz"
-    completed = _run_snapshot(root, archive)
-
-    assert completed.returncode != 0
-    assert "Refusing to create a snapshot from a dirty worktree" in completed.stderr
+            _git(repository, "add", "README.md")
+    archive = tmp_path / "snapshot.tar.gz"
+    with pytest.raises(RuntimeError, match="dirty worktree"):
+        create_snapshot(str(archive))
     assert not archive.exists()
 
 
-@pytest.mark.parametrize(
-    "relative_path",
-    [
+def test_snapshot_reports_all_tracked_generated_artifacts(repository, tmp_path, monkeypatch):
+    # One committed fixture exercises every prohibited path category in one call.
+    paths = (
         "__pycache__/module.cpython-310.pyc",
         ".pytest_cache/state",
         ".mypy_cache/state.json",
@@ -175,81 +109,42 @@ def test_snapshot_refuses_dirty_worktrees(tmp_path: Path, state: str) -> None:
         "docs/assets/generated/tutorial.svg",
         "site/index.html",
         "examples/results/generated.pdf",
-    ],
-)
-def test_snapshot_refuses_tracked_cache_and_generated_artifacts(
-    tmp_path: Path,
-    relative_path: str,
-) -> None:
-    root = _create_snapshot_test_repository(tmp_path)
-    artifact = root / relative_path
-    artifact.parent.mkdir(parents=True, exist_ok=True)
-    artifact.write_text("generated fixture\n", encoding="utf-8")
-    subprocess.run(["git", "add", "-f", relative_path], cwd=root, check=True)
-    _commit(root, "Commit prohibited artifact")
-
+    )
+    _create_artifacts(repository, paths)
+    _git(repository, "add", "-f", *paths)
+    _git(repository, "commit", "--quiet", "-m", "Commit prohibited artifacts")
+    monkeypatch.chdir(repository)
     archive = tmp_path / "snapshot.tar.gz"
-    completed = _run_snapshot(root, archive)
-
-    assert completed.returncode != 0
-    assert "tracked cache or generated artifacts" in completed.stderr
-    assert relative_path in completed.stderr
+    with pytest.raises(RuntimeError, match="tracked cache or generated artifacts") as error:
+        create_snapshot(str(archive))
+    for relative in paths:
+        assert relative in str(error.value)
     assert not archive.exists()
 
 
-def test_snapshot_ignores_untracked_ignored_artifacts(tmp_path: Path) -> None:
-    root = _create_snapshot_test_repository(tmp_path)
-    ignored_files = (
-        ".pytest_cache/state",
-        "__pycache__/module.cpython-310.pyc",
-        "docs/assets/generated/tutorial.svg",
-        "site/index.html",
-        "build/lib/pipls.py",
+def test_snapshot_refuses_tracked_output(repository, monkeypatch):
+    monkeypatch.chdir(repository)
+    with pytest.raises(RuntimeError, match="overwrite a tracked repository file"):
+        create_snapshot("README.md")
+    _git(repository, "diff", "--exit-code", "HEAD")
+
+
+def test_clean_preserves_virtual_environment(repository):
+    if shutil.which("make") is None:
+        pytest.skip("make is required for repository cleanup")
+    shutil.copy2(Path(__file__).resolve().parents[1] / "Makefile", repository)
+    removed = (
+        "__pycache__/module.pyc",
+        "src/pipls/__pycache__/module.pyc",
+        "src/pipls.egg-info/PKG-INFO",
         "examples/results/generated.pdf",
     )
-    for relative_path in ignored_files:
-        artifact = root / relative_path
-        artifact.parent.mkdir(parents=True, exist_ok=True)
-        artifact.write_text("ignored fixture\n", encoding="utf-8")
-
-    archive = tmp_path / "snapshot.tar.gz"
-    completed = _run_snapshot(root, archive)
-    assert completed.returncode == 0, completed.stderr
-
-    with tarfile.open(archive, "r:gz") as handle:
-        names = {member.name.removeprefix("./") for member in handle.getmembers()}
-    assert set(ignored_files).isdisjoint(names)
-
-
-def test_example_result_tree_contains_placeholders_and_ignored_outputs() -> None:
-    repository_root = _repository_root()
-    result_root = repository_root / "examples" / "results"
-    expected_placeholders = {
-        ".gitkeep",
-        "pls_path_comparison/.gitkeep",
-        "pulp_post_analysis/.gitkeep",
-        "sugarcane_post_analysis/.gitkeep",
-        "synthetic_tutorial/.gitkeep",
-        "tobacco_post_analysis/.gitkeep",
-    }
-    result_files = {
-        path.relative_to(result_root).as_posix()
-        for path in result_root.rglob("*")
-        if path.is_file()
-    }
-
-    assert expected_placeholders <= result_files
-
-    generated_paths = sorted(
-        f"examples/results/{path}" for path in result_files - expected_placeholders
+    retained = (
+        ".venv/lib/site-packages/dependency.egg-info/PKG-INFO",
+        "venv/lib/site-packages/dependency/__pycache__/module.pyc",
+        "examples/results/.gitkeep",
     )
-    if generated_paths:
-        ignored = subprocess.run(
-            ["git", "check-ignore", "--no-index", "--stdin"],
-            cwd=repository_root,
-            input="\n".join(generated_paths),
-            check=False,
-            capture_output=True,
-            text=True,
-        )
-        assert set(ignored.stdout.splitlines()) == set(generated_paths)
+    _create_artifacts(repository, removed + retained)
+    subprocess.run(["make", "clean"], cwd=repository, check=True, capture_output=True)
+    assert all(not (repository / path).exists() for path in removed)
+    assert all((repository / path).is_file() for path in retained)

@@ -10,7 +10,7 @@ from sklearn.model_selection import KFold
 
 # --8<-- [end:import-synthetic-kfold]
 from pipls import PiPLSSearchCV
-from pipls.component_path import PiPLSComponentPath, PiPLSSelection
+from pipls.component_path import ComponentPath, Selection
 from pipls.datasets import make_synthetic_data
 from pipls.inspection import prediction_diagnostics
 from pipls.selection import CVRank
@@ -52,8 +52,8 @@ path = search.component_path_
 # --8<-- [end:inspect-synthetic-component-path]
 
 # --8<-- [start:choose-synthetic-selection]
-CHOSEN_N_COMPONENTS = 2
-selection = search.select(n_components=CHOSEN_N_COMPONENTS)
+n_components = 2
+selection = search.select(n_components=n_components)
 # --8<-- [end:choose-synthetic-selection]
 
 # --8<-- [start:inspect-synthetic-selected-evidence]
@@ -73,30 +73,30 @@ test_predictions = model.predict(X_test)
 diagnostics = prediction_diagnostics(
     Y_test,
     test_predictions,
-    prediction_kind="external test predictions",
+    prediction_kind="external",
 )
 # --8<-- [end:evaluate-synthetic-predictions]
 
 # --8<-- [start:define-synthetic-component-path-plotter]
 def _plot_component_path(
-    path: PiPLSComponentPath,
+    path: ComponentPath,
     *,
-    selection: PiPLSSelection | None,
+    selection: Selection | None,
     title: str,
     output_path: Path,
 ) -> None:
     figure, axis = plt.subplots(figsize=(7.0, 4.5), layout="constrained")
     axis.errorbar(
         path.n_components,
-        path.cv_mse_mean,
-        yerr=path.cv_mse_std,
+        path.mean_cv_mse,
+        yerr=path.std_cv_mse,
         fmt="o-",
         capsize=4,
     )
     if selection is not None:
         axis.scatter(
             [selection.n_components],
-            [selection.cv_mse_mean],
+            [selection.mean_cv_mse],
             marker="D",
             color="tab:orange",
             s=70,
@@ -108,7 +108,7 @@ def _plot_component_path(
     axis.set_ylabel("Standardized CV-MSE (±1 SD)")
     axis.set_title(title)
     axis.set_xticks(path.n_components)
-    upper = float(np.max(path.cv_mse_mean + path.cv_mse_std))
+    upper = float(np.max(path.mean_cv_mse + path.std_cv_mse))
     axis.set_ylim(0.0, max(1.0, 1.05 * upper))
     axis.grid(axis="y", alpha=0.25)
     figure.savefig(output_path, metadata=FIGURE_METADATA)
@@ -140,14 +140,14 @@ _plot_component_path(
 figure, axis = plt.subplots(figsize=(7.0, 4.5), layout="constrained")
 axis.errorbar(
     rank_profile.predictor_rank,
-    rank_profile.cv_mse_mean,
-    yerr=rank_profile.cv_mse_std,
+    rank_profile.mean_cv_mse,
+    yerr=rank_profile.std_cv_mse,
     fmt="o-",
     capsize=4,
 )
 axis.scatter(
     [rank_profile.selection.predictor_rank],
-    [rank_profile.selection.cv_mse_mean],
+    [rank_profile.selection.mean_cv_mse],
     marker="D",
     color="tab:orange",
     s=70,
@@ -161,7 +161,7 @@ axis.set_title(
     f"{selection.n_components} components"
 )
 axis.set_xticks(rank_profile.predictor_rank)
-upper = float(np.max(rank_profile.cv_mse_mean + rank_profile.cv_mse_std))
+upper = float(np.max(rank_profile.mean_cv_mse + rank_profile.std_cv_mse))
 axis.set_ylim(0.0, max(1.0, 1.05 * upper))
 axis.grid(axis="y", alpha=0.25)
 axis.legend()
@@ -195,7 +195,7 @@ axis.set_ylim(limits)
 axis.set_aspect("equal", adjustable="box")
 axis.set_xlabel("Observed response (standardized)")
 axis.set_ylabel("Predicted response (standardized)")
-axis.set_title(rf"Synthetic $\Pi$-PLS — {diagnostics.prediction_kind}")
+axis.set_title(r"Synthetic $\Pi$-PLS — external test predictions")
 axis.legend(title="Response")
 figure.savefig(ANALYSIS_DIR / f"observed_vs_predicted{FIGURE_SUFFIX}", metadata=FIGURE_METADATA)
 plt.close(figure)

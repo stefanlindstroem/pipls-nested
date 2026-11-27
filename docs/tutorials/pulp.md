@@ -6,12 +6,17 @@ final fitted model.
 
 ```mermaid
 flowchart TD
-    load[Load Pulp data] --> search[Exhaustive search]
-    search --> path[Inspect component path]
-    path --> choice[Manually choose component count]
-    choice --> nested[Nested CV assessment]
-    nested --> model[Fit selected model]
-    model --> interpretation[Final-model interpretation]
+    data["Load Pulp data"]
+    search["Fit exhaustive search"]
+    path["Inspect component path"]
+    select["Choose component count and create selection"]
+    review["Inspect selected path and predictor-rank profile"]
+    nested["Nested CV assessment at chosen component count"]
+    refit["Refit the same selection"]
+    interpretation["Final-model interpretation"]
+
+    data --> search --> path --> select --> review --> nested --> refit --> interpretation
+    review -. "revise" .-> select
 ```
 
 ## Setup
@@ -23,7 +28,7 @@ python -m pip install ".[examples]"
 ```
 
 The example imports the estimators, repeated cross-validation, numerical inspection functions,
-Matplotlib, and a local biplot helper, then defines the output location and validation splitter:
+Matplotlib, and a local predictor-label helper, then defines the output location and validation splitter:
 
 ```python
 --8<-- "examples/04_pulp_real_data.py:pulp-tutorial-setup"
@@ -44,7 +49,7 @@ arithmetic, length-weighted, and length-length-weighted means. The response labe
 energy absorption), `TSI` (tensile stiffness index), `Tear index`, and `s` (light-scattering
 coefficient).
 
-The distinction between $h$ and $r_\pi$ is summarized in
+The distinction between $h$ and $r_\Pi$ is summarized in
 [Interpretation of the ranks](../theory.md#interpretation-of-the-ranks).
 
 ## Load the data
@@ -113,8 +118,8 @@ conditional rank choice at the manually selected count. See
 ```
 
 The assessment keeps the manually prescribed component count fixed and independently
-optimizes predictor rank in each outer training partition. It reports Nested CV-MSE and
-Nested CV-R² over 50 outer folds, with population standard deviations. It does not repeat
+optimizes predictor rank in each outer training partition. It reports standardized CV-MSE and
+CV-R² from `OOFReport` over 50 outer folds, with population standard deviations. It does not repeat
 human component selection. Each observation receives ten outer predictions, averaged for
 diagnostic plotting. Metrics of those averages differ from mean individual-fold scores.
 If the count was chosen by inspecting these same data, the
@@ -225,8 +230,8 @@ not individual plotted entries as standalone effects.
 
 #### Score-loading biplot
 
-`biplot_coordinates()` supplies the balanced numerical coordinates, and a local plotting helper renders
-the score-loading biplot:
+`biplot_coordinates()` supplies the balanced numerical coordinates. Matplotlib draws sample points
+and predictor arrows directly from these arrays:
 
 ```python
 --8<-- "examples/04_pulp_real_data.py:render-pulp-biplot"
@@ -234,8 +239,8 @@ the score-loading biplot:
 
 ![Pulp score-loading biplot](../assets/generated/pulp/biplot.svg)
 
-The biplot drawing helper is confined to the examples; the reusable Π-PLS numerical interface is
-`biplot_coordinates()`.
+Matplotlib places predictor labels at the arrow endpoints with a small graphical offset. The
+reusable Π-PLS numerical interface is `biplot_coordinates()`.
 
 The three length descriptors point in closely similar directions in the displayed plane, while
 `Shives` contrasts with several C descriptors. These are loading-pattern relationships under the

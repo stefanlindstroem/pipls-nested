@@ -3,9 +3,9 @@
 
 from __future__ import annotations
 
+import ast
 import gzip
 import io
-import os
 import subprocess
 import sys
 import tarfile
@@ -60,16 +60,20 @@ def _is_prohibited_artifact(path: str) -> bool:
 
 
 def _package_version(root: Path) -> str:
-    environment = os.environ.copy()
-    environment["PYTHONPATH"] = str(root / "src")
-    completed = subprocess.run(
-        [sys.executable, "-c", "import pipls; print(pipls.__version__)"],
-        check=False,
-        capture_output=True,
-        text=True,
-        env=environment,
-    )
-    return completed.stdout.strip() if completed.returncode == 0 else "unknown"
+    try:
+        source = (root / "src" / "pipls" / "__init__.py").read_text(encoding="utf-8")
+        module = ast.parse(source)
+    except (OSError, SyntaxError):
+        return "unknown"
+    for statement in module.body:
+        if isinstance(statement, ast.Assign) and any(
+            isinstance(target, ast.Name) and target.id == "__version__"
+            for target in statement.targets
+        ):
+            value = statement.value
+            if isinstance(value, ast.Constant) and isinstance(value.value, str):
+                return value.value
+    return "unknown"
 
 
 def _write_archive(source: Path, output: Path) -> None:
@@ -121,16 +125,19 @@ def create_snapshot(output_argument: str | None = None) -> Path:
         raise RuntimeError(f"Refusing to create a snapshot from a dirty worktree:\n{status}")
 
     tracked = bytes(_run_git(root, "ls-tree", "-r", "-z", "--name-only", "HEAD", text=False))
-    prohibited = sorted(
-        path.decode("utf-8")
-        for path in tracked.split(b"\0")
-        if path and _is_prohibited_artifact(path.decode("utf-8"))
-    )
+    tracked_paths = [path.decode("utf-8") for path in tracked.split(b"\0") if path]
+    prohibited = sorted(path for path in tracked_paths if _is_prohibited_artifact(path))
     if prohibited:
         listing = "\n".join(f"  {path}" for path in prohibited)
         raise RuntimeError(
             "Refusing to create a snapshot with tracked cache or generated artifacts:\n" + listing
         )
+
+    tracked_files = {root / path for path in tracked_paths}
+    if output in tracked_files or (
+        output.exists() and any(path.exists() and path.samefile(output) for path in tracked_files)
+    ):
+        raise RuntimeError(f"Refusing to overwrite a tracked repository file: {output}")
 
     commit = str(_run_git(root, "rev-parse", "HEAD")).strip()
     branch_result = subprocess.run(
@@ -141,21 +148,20 @@ def create_snapshot(output_argument: str | None = None) -> Path:
     )
     branch = branch_result.stdout.strip() if branch_result.returncode == 0 else "detached"
     created = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
-    metadata = (
-        f"project: {root.name}\n"
-        f"commit: {commit}\n"
-        f"branch: {branch}\n"
-        "dirty: false\n"
-        f"created_utc: {created}\n"
-        f"python: {sys.version.split()[0]}\n"
-        f"package_version: {_package_version(root)}\n"
-    )
-
     committed_archive = bytes(_run_git(root, "archive", "--format=tar", "HEAD", text=False))
     with tempfile.TemporaryDirectory() as temporary_directory:
         staging = Path(temporary_directory)
         with tarfile.open(fileobj=io.BytesIO(committed_archive), mode="r:") as archive:
             archive.extractall(staging)
+        metadata = (
+            f"project: {root.name}\n"
+            f"commit: {commit}\n"
+            f"branch: {branch}\n"
+            "dirty: false\n"
+            f"created_utc: {created}\n"
+            f"python: {sys.version.split()[0]}\n"
+            f"package_version: {_package_version(staging)}\n"
+        )
         (staging / "SNAPSHOT_INFO").write_text(metadata, encoding="utf-8")
         _write_archive(staging, output)
 

@@ -56,7 +56,6 @@ def test_balanced_biplot_preserves_selected_score_loading_reconstruction() -> No
     model = PiPLSRegression(
         n_components=3,
         rank_selection=FixedRank(6),
-        svd_solver="full",
     ).fit(X, Y)
     structure = latent_structure(model)
 

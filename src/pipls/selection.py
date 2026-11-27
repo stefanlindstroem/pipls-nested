@@ -30,12 +30,10 @@ __all__ = [
 CandidateValues = Sequence[int] | NDArray[np.integer[Any]] | Literal["all"]
 
 
-_DEFAULT_RELATIVE_CV_MSE_TOLERANCE = float(
-    np.sqrt(np.finfo(np.float64).eps)
-)
+_DEFAULT_RELATIVE_TOLERANCE = float(np.sqrt(np.finfo(np.float64).eps))
 
 
-def _validated_relative_tolerance(
+def _resolve_relative_tolerance(
     value: object,
     *,
     name: str = "relative_tolerance",
@@ -43,16 +41,19 @@ def _validated_relative_tolerance(
     """Return one finite nonnegative relative tolerance."""
 
     if value is None:
-        return _DEFAULT_RELATIVE_CV_MSE_TOLERANCE
+        return _DEFAULT_RELATIVE_TOLERANCE
     if isinstance(value, (bool, np.bool_)) or not isinstance(value, Real):
         raise ValueError(f"{name} must be a finite nonnegative real number.")
-    converted = float(value)
+    try:
+        converted = float(value)
+    except OverflowError as exc:
+        raise ValueError(f"{name} must be a finite nonnegative real number.") from exc
     if not np.isfinite(converted) or converted < 0.0:
         raise ValueError(f"{name} must be a finite nonnegative real number.")
     return converted
 
 
-def _validated_absolute_tolerance(
+def _resolve_absolute_tolerance(
     value: object,
     *,
     name: str = "absolute_tolerance",
@@ -63,7 +64,12 @@ def _validated_absolute_tolerance(
         raise ValueError(
             f"{name} must be a nonnegative real number or positive infinity."
         )
-    converted = float(value)
+    try:
+        converted = float(value)
+    except OverflowError as exc:
+        raise ValueError(
+            f"{name} must be a nonnegative real number or positive infinity."
+        ) from exc
     if np.isnan(converted) or converted < 0.0:
         raise ValueError(
             f"{name} must be a nonnegative real number or positive infinity."
@@ -107,17 +113,17 @@ class EPVRank(BaseEstimator):  # type: ignore[misc]
     """Configure fit-local EPV rank resolution, with an optional integer cap."""
 
     def __init__(
-        self, samples_per_rank: float = 10.0, max_predictor_rank: int | None = None
+        self, samples_per_rank: float = 10.0, max_rank: int | None = None
     ) -> None:
         self.samples_per_rank = samples_per_rank
-        self.max_predictor_rank = max_predictor_rank
+        self.max_rank = max_rank
 
     def _validate(self) -> None:
         c = _as_positive_float(self.samples_per_rank, name="samples_per_rank")
         if c <= 1.0:
             raise ValueError("samples_per_rank must be greater than 1.")
-        if self.max_predictor_rank is not None:
-            _as_positive_int(self.max_predictor_rank, name="max_predictor_rank")
+        if self.max_rank is not None:
+            _as_positive_int(self.max_rank, name="max_rank")
 
 
 def _epv_rank_limit(rule: EPVRank, *, n_samples: int, n_features: int) -> int:
@@ -128,11 +134,11 @@ def _epv_rank_limit(rule: EPVRank, *, n_samples: int, n_features: int) -> int:
         _epv_predictor_rank(
             n_features=n_features,
             n_samples=n_samples,
-            samples_per_predictor_rank=rule.samples_per_rank,
+            samples_per_rank=rule.samples_per_rank,
         ),
     )
-    if rule.max_predictor_rank is not None:
-        rank = min(rank, int(rule.max_predictor_rank))
+    if rule.max_rank is not None:
+        rank = min(rank, int(rule.max_rank))
     return rank
 
 
@@ -148,24 +154,24 @@ class CVRank(BaseEstimator):  # type: ignore[misc]
         self,
         candidates: CandidateValues = "all",
         *,
-        max_predictor_rank: int | None = None,
+        max_rank: int | None = None,
         search_method: Literal["exhaustive", "adaptive"] = "exhaustive",
         relative_tolerance: float | None = None,
         absolute_tolerance: float = float("inf"),
     ) -> None:
         self.candidates = candidates
-        self.max_predictor_rank = max_predictor_rank
+        self.max_rank = max_rank
         self.search_method = search_method
         self.relative_tolerance = relative_tolerance
         self.absolute_tolerance = absolute_tolerance
 
     def _validate(self) -> None:
         _validate_candidates(self.candidates)
-        if self.max_predictor_rank is not None:
-            _as_positive_int(self.max_predictor_rank, name="max_predictor_rank")
+        if self.max_rank is not None:
+            _as_positive_int(self.max_rank, name="max_rank")
         _validate_search_method(self.search_method)
-        _validated_relative_tolerance(self.relative_tolerance)
-        _validated_absolute_tolerance(self.absolute_tolerance)
+        _resolve_relative_tolerance(self.relative_tolerance)
+        _resolve_absolute_tolerance(self.absolute_tolerance)
 
 
 class FixedComponents(BaseEstimator):  # type: ignore[misc]
@@ -198,8 +204,8 @@ class MinimumCVMSE(BaseEstimator):  # type: ignore[misc]
 
     def _validate(self) -> None:
         _validate_candidates(self.candidates)
-        _validated_relative_tolerance(self.relative_tolerance)
-        _validated_absolute_tolerance(self.absolute_tolerance)
+        _resolve_relative_tolerance(self.relative_tolerance)
+        _resolve_absolute_tolerance(self.absolute_tolerance)
 
 
 class BestScore(BaseEstimator):  # type: ignore[misc]

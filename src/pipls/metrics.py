@@ -8,6 +8,8 @@ import numpy as np
 from numpy.typing import ArrayLike, NDArray
 from sklearn.utils.validation import check_is_fitted
 
+from ._result_validation import _as_real_float_array
+
 FloatArray = NDArray[np.float64]
 
 
@@ -24,16 +26,15 @@ def response_standardized_mse(
 ) -> float:
     r"""Return response-standardized mean squared error.
 
-    For response $j$, residuals are divided by the sample standard deviation
-    estimated from the estimator's training responses. The returned scalar is the
-    uniform mean over observations and responses. The scaling is independent of
-    whether the estimator itself was fitted with response scaling.
+    Divide residuals by training-response sample standard deviations (one for
+    constant columns), independently of model scaling. Average squared values
+    uniformly over observations and responses. Raise ValueError for complex
+    responses or nonfinite loss.
 
     Parameters
     ----------
     estimator : estimator
-        Fitted Π-PLS regression or refitted search, including supported pipelines. The scorer uses
-        private response-scale state learned during fitting.
+        Fitted Π-PLS regression or refitted search, including supported pipelines.
     X : array-like of shape (n_samples, n_features)
         Predictor observations to score.
     y : array-like of shape (n_samples,) or (n_samples, n_targets)
@@ -60,9 +61,7 @@ def neg_response_standardized_mse(
 ) -> float:
     r"""Return negative response-standardized MSE.
 
-    This sign-reversed form follows the scikit-learn scorer convention that larger
-    scores are better. Maximizing it is equivalent to minimizing
-    :func:`response_standardized_mse`.
+    Maximizing this scorer minimizes :func:`response_standardized_mse`.
 
     Parameters
     ----------
@@ -82,29 +81,22 @@ def neg_response_standardized_mse(
     return -response_standardized_mse(estimator, X, y)
 
 
-def _training_response_scale(y_train: ArrayLike) -> FloatArray:
-    """Return training response scales using ``ddof=1`` and unit zero scales."""
-
-    y_array = _as_2d_targets(y_train, name="y_train")
-    centered = y_array - _safe_column_mean(y_array)
-    if not np.all(np.isfinite(centered)):
-        raise ValueError("Centering y_train produced nonfinite values.")
-    return _safe_sample_scale(centered)
-
-
 def _safe_column_mean(values: FloatArray) -> FloatArray:
-    """Return ordinary column means, with a range-safe overflow fallback."""
+    """Return ordinary column means with exact constants and an overflow fallback."""
 
     with np.errstate(over="ignore", invalid="ignore"):
         mean = np.mean(values, axis=0)
     failed = ~np.isfinite(mean)
     if np.any(failed):
         mean[failed] = _range_normalized_column_mean(values[:, failed])
+    # A rounded mean must not turn an exact constant into a nonzero centered column.
+    constant = np.all(values == values[0], axis=0)
+    mean[constant] = values[0, constant]
     return np.asarray(mean, dtype=np.float64)
 
 
 def _range_normalized_column_mean(values: FloatArray) -> FloatArray:
-    """Compute column means after scaling each nonzero column to unit range."""
+    """Compute range-normalized column means, preserving exact constants."""
 
     magnitude = np.max(np.abs(values), axis=0)
     means = np.zeros(values.shape[1], dtype=np.float64)
@@ -112,6 +104,8 @@ def _range_normalized_column_mean(values: FloatArray) -> FloatArray:
     if np.any(nonzero):
         normalized = values[:, nonzero] / magnitude[nonzero]
         means[nonzero] = np.mean(normalized, axis=0) * magnitude[nonzero]
+    constant = np.all(values == values[0], axis=0)
+    means[constant] = values[0, constant]
     return means
 
 
@@ -125,6 +119,7 @@ def _safe_sample_scale(centered: FloatArray) -> FloatArray:
     magnitude = np.max(np.abs(centered), axis=0)
     failed = (~np.isfinite(scale)) | ((scale == 0.0) & (magnitude > 0.0))
     if np.any(failed):
+        # Normalize before recomputing an overflowed or underflowed scale.
         normalized_scale = np.std(
             centered[:, failed] / magnitude[failed],
             axis=0,
@@ -149,7 +144,7 @@ def _response_standardized_mse(
             "y_true and y_pred must have identical shapes: "
             f"got {true_array.shape} and {pred_array.shape}."
         )
-    scale = np.asarray(response_scale, dtype=np.float64)
+    scale = _as_real_float_array(response_scale, name="response_scale")
     if scale.ndim != 1 or scale.shape[0] != true_array.shape[1]:
         raise ValueError(
             "response_scale must contain one value per response: "
@@ -158,8 +153,21 @@ def _response_standardized_mse(
     if not np.all(np.isfinite(scale)) or np.any(scale <= 0.0):
         raise ValueError("response_scale must contain positive finite values.")
     with np.errstate(over="ignore", invalid="ignore", divide="ignore"):
-        standardized_residual = (true_array - pred_array) / scale[None, :]
+        residual = true_array - pred_array
+        standardized_residual = residual / scale[None, :]
         mse = float(np.mean(np.square(standardized_residual)))
+        if not np.isfinite(mse):
+            overflow = ~np.isfinite(residual)
+            if np.any(overflow):
+                # Scale before subtraction when the raw residual overflows.
+                standardized_residual[overflow] = (true_array / scale - pred_array / scale)[
+                    overflow
+                ]
+            if np.isfinite(standardized_residual).all():
+                magnitude = np.max(np.abs(standardized_residual))
+                mse = float(
+                    np.mean(np.square(standardized_residual / magnitude)) * magnitude * magnitude
+                )
     if not np.isfinite(mse):
         raise ValueError(
             "Response-standardized MSE is not representable as a finite float64 value."
@@ -182,7 +190,7 @@ def _response_scale_for_scoring(estimator: Any) -> ArrayLike:
 
 
 def _as_2d_targets(values: ArrayLike, *, name: str) -> FloatArray:
-    array = np.asarray(values, dtype=np.float64)
+    array = _as_real_float_array(values, name=name)
     if array.ndim == 1:
         array = array.reshape(-1, 1)
     if array.ndim != 2:

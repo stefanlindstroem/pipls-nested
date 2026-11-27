@@ -45,14 +45,8 @@ across the materialized training folds.
 5. Validate explicit component and predictor-rank sequences against this resolved ceiling before
    scoring any candidate. Do not add failed or nonfinite candidate rows to `cv_results_`.
 6. If any fold has no positive verified predictor rank, fail clearly and transactionally.
-7. Predictor-rank preflight must not advance shared NumPy random state. For `random_state=None`, use
-   a local copy of the global state across the fold probes; explicit `RandomState` parameters remain
-   isolated by the existing fold-local estimator cloning. Later candidate fits therefore retain
-   their established random-state semantics. Unrelated preprocessing warnings remain visible.
-
-For explicit randomized SVD, the verified rank remains a retained-rank lower bound rather than a
-claim of exact full numerical rank. The minimum of those verified bounds is therefore the
-conservative path ceiling.
+7. Predictor-rank preflight uses full thin SVD under [Decision 0008](0008-predictor-svd-policy.md).
+   Unrelated preprocessing warnings remain visible.
 
 ## Consequences
 

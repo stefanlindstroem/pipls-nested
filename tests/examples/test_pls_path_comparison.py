@@ -6,7 +6,9 @@ from pathlib import Path
 from types import ModuleType
 
 import numpy as np
-import pytest
+
+from pipls import PiPLSRegression, PiPLSSearchCV
+from pipls.selection import CVRank
 
 
 def _repository_root() -> Path:
@@ -30,12 +32,15 @@ def test_family_path_evaluator_reuses_one_materialized_protocol() -> None:
     X = rng.normal(size=(30, 6))
     Y = rng.normal(size=(30, 3))
 
-    evaluation = PLS_FAMILY_PATHS.evaluate_pls_family_paths(
-        "pulp",
-        X,
-        Y,
-        response_subspaces=("cross_covariance", "least_squares"),
-    )
+    searches = {
+        policy: PiPLSSearchCV(
+            estimator=PiPLSRegression(n_components=1, response_subspace=policy),
+            rank_selection=CVRank(),
+            refit=False,
+        )
+        for policy in ("cross_covariance", "least_squares")
+    }
+    evaluation = PLS_FAMILY_PATHS.evaluate_pls_family_paths(X, Y, searches=searches)
 
     cross_search = evaluation.pipls_searches["cross_covariance"]
     least_squares_search = evaluation.pipls_searches["least_squares"]
@@ -48,26 +53,6 @@ def test_family_path_evaluator_reuses_one_materialized_protocol() -> None:
     least_squares_components = least_squares_search.component_path_.n_components
     np.testing.assert_array_equal(cross_components, least_squares_components)
     np.testing.assert_array_equal(cross_components, evaluation.pls_path.n_components)
-    assert np.isfinite(cross_search.component_path_.cv_mse_mean).all()
-    assert np.isfinite(least_squares_search.component_path_.cv_mse_mean).all()
-    assert np.isfinite(evaluation.pls_path.cv_mse_mean).all()
-
-
-def test_family_path_evaluator_validates_requested_response_policies() -> None:
-    X = np.arange(30, dtype=float).reshape(10, 3)
-    Y = np.arange(20, dtype=float).reshape(10, 2)
-
-    with pytest.raises(ValueError, match="at least one"):
-        PLS_FAMILY_PATHS.evaluate_pls_family_paths(
-            "pulp",
-            X,
-            Y,
-            response_subspaces=(),
-        )
-    with pytest.raises(ValueError, match="duplicate"):
-        PLS_FAMILY_PATHS.evaluate_pls_family_paths(
-            "pulp",
-            X,
-            Y,
-            response_subspaces=("cross_covariance", "cross_covariance"),
-        )
+    assert np.isfinite(cross_search.component_path_.mean_cv_mse).all()
+    assert np.isfinite(least_squares_search.component_path_.mean_cv_mse).all()
+    assert np.isfinite(evaluation.pls_path.mean_cv_mse).all()

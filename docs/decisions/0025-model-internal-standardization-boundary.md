@@ -12,7 +12,7 @@ functionality. That wording could be misread as deferring the centering and scal
 when fitting `PiPLSRegression`.
 
 The current estimator already mirrors the relevant `PLSRegression` behavior: model fitting includes
-centering of both predictor and response blocks and, when `scale=True`, division by training-sample
+centering of both predictor and response blocks and optional division by training-sample
 standard deviations. Rank and path selection clone and fit the complete estimator independently in
 each training fold, then refit the selected model on all training observations.
 
@@ -25,9 +25,8 @@ once to the complete dataset before cross-validation.
 - Treat centering and optional scaling as current, integral `PiPLSRegression` behavior, not as a
   deferred preprocessing feature.
 - Every estimator fit learns `x_mean_` and `y_mean_` from the observations supplied to that fit.
-- Scaling policy is resolved independently for predictors and responses. `scale` supplies the
-  backward-compatible default for both blocks; non-`None` `scale_x` and `scale_y` values override
-  the corresponding block. Every enabled block learns its safe scale vector from the observations
+- Scaling policy is resolved independently for predictors and responses through `scale_x` and
+  `scale_y` (Decision 0153). Every enabled block learns its safe scale vector from the observations
   supplied to that fit using the accepted sample-standard-deviation convention. A disabled block
   remains centered and stores a unit scale vector.
 - During internal rank or path selection, clone and fit the complete estimator inside each training
@@ -48,8 +47,6 @@ once to the complete dataset before cross-validation.
 
 ## Consequences
 
-- Existing `scale=True` and `scale=False` runtime behavior remains unchanged when neither block
-  override is supplied.
 - Documentation and future development must distinguish current estimator standardization from
   external block-aware variants.
 - The package may later extend model standardization without changing the leakage-safe ownership

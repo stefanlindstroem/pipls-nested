@@ -1,24 +1,13 @@
 from __future__ import annotations
 
-import importlib.util
 import os
 import subprocess
 import sys
 from pathlib import Path
 
-import pipls
-import pipls.inspection as inspection
-
 
 def _repository_root() -> Path:
     return Path(__file__).resolve().parents[1]
-
-
-def test_runtime_package_exposes_no_plotting_api() -> None:
-    assert importlib.util.find_spec("pipls.plotting") is None
-
-    for module in (pipls, inspection):
-        assert all(not name.startswith("plot_") for name in module.__all__)
 
 
 def test_runtime_imports_without_rendering_dependencies() -> None:
@@ -26,7 +15,7 @@ def test_runtime_imports_without_rendering_dependencies() -> None:
     script = r'''
 import builtins
 
-blocked = {"matplotlib", "textalloc"}
+blocked = {"matplotlib"}
 original_import = builtins.__import__
 
 

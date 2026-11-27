@@ -22,51 +22,29 @@ class PLSComponentPath:
     """Immutable ordinary-PLS component-path results.
 
     Arrays contain one result per evaluated component count and are defensive,
-    read-only copies aligned by row.
+    read-only copies. The evaluator establishes row alignment.
     """
 
     n_components: IntArray
-    cv_mse_mean: FloatArray
-    cv_mse_std: FloatArray
+    mean_cv_mse: FloatArray
+    std_cv_mse: FloatArray
     algorithm: str
     n_splits: int
 
     def __post_init__(self) -> None:
         n_components = _read_only_int_array(self.n_components, name="n_components")
-        cv_mse_mean = _read_only_float_array(self.cv_mse_mean, name="cv_mse_mean")
-        cv_mse_std = _read_only_float_array(
-            self.cv_mse_std,
-            name="cv_mse_std",
+        mean_cv_mse = _read_only_float_array(self.mean_cv_mse, name="mean_cv_mse")
+        std_cv_mse = _read_only_float_array(
+            self.std_cv_mse,
+            name="std_cv_mse",
         )
-        if n_components.size == 0:
-            raise ValueError("A PLS component path must contain at least one result.")
-        if (
-            cv_mse_mean.size != n_components.size
-            or cv_mse_std.size != n_components.size
-        ):
-            raise ValueError("All PLS component-path arrays must have the same length.")
-        if np.any(n_components <= 0):
-            raise ValueError("n_components must contain positive integers.")
-        if np.any(np.diff(n_components) <= 0):
-            raise ValueError("n_components must be unique and strictly ascending.")
-        if not np.isfinite(cv_mse_mean).all():
-            raise ValueError("cv_mse_mean must contain only finite values.")
-        if not np.isfinite(cv_mse_std).all() or np.any(cv_mse_std < 0.0):
-            raise ValueError("cv_mse_std must contain finite nonnegative values.")
-        algorithm = str(self.algorithm).strip()
-        if not algorithm:
-            raise ValueError("algorithm must be a nonempty string.")
-        if isinstance(self.n_splits, bool) or not isinstance(self.n_splits, (int, np.integer)):
-            raise ValueError("n_splits must be a positive integer.")
-        n_splits = int(self.n_splits)
-        if n_splits <= 0:
-            raise ValueError("n_splits must be a positive integer.")
-
+        if not np.isfinite(mean_cv_mse).all():
+            raise ValueError("mean_cv_mse must contain only finite values.")
+        if not np.isfinite(std_cv_mse).all() or np.any(std_cv_mse < 0.0):
+            raise ValueError("std_cv_mse must contain finite nonnegative values.")
         object.__setattr__(self, "n_components", n_components)
-        object.__setattr__(self, "cv_mse_mean", cv_mse_mean)
-        object.__setattr__(self, "cv_mse_std", cv_mse_std)
-        object.__setattr__(self, "algorithm", algorithm)
-        object.__setattr__(self, "n_splits", n_splits)
+        object.__setattr__(self, "mean_cv_mse", mean_cv_mse)
+        object.__setattr__(self, "std_cv_mse", std_cv_mse)
 
     def __reduce__(self) -> tuple[type[PLSComponentPath], tuple[object, ...]]:
         """Reconstruct through validation so unpickled arrays remain read-only."""
@@ -75,8 +53,8 @@ class PLSComponentPath:
             type(self),
             (
                 self.n_components,
-                self.cv_mse_mean,
-                self.cv_mse_std,
+                self.mean_cv_mse,
+                self.std_cv_mse,
                 self.algorithm,
                 self.n_splits,
             ),
@@ -154,8 +132,8 @@ def evaluate_pls_component_path(
 
     return PLSComponentPath(
         n_components=np.arange(1, max_n_components + 1, dtype=np.intp),
-        cv_mse_mean=np.mean(split_mse, axis=1),
-        cv_mse_std=np.std(split_mse, axis=1),
+        mean_cv_mse=np.mean(split_mse, axis=1),
+        std_cv_mse=np.std(split_mse, axis=1),
         algorithm=ALGORITHM,
         n_splits=n_splits,
     )

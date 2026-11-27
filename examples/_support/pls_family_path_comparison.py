@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import Literal
 
@@ -10,8 +9,7 @@ import numpy as np
 from numpy.typing import ArrayLike, NDArray
 from sklearn.model_selection import KFold
 
-from pipls import PiPLSRegression, PiPLSSearchCV
-from pipls.selection import CVRank, FixedRank
+from pipls import PiPLSSearchCV
 
 from .pls_component_path import PLSComponentPath, evaluate_pls_component_path
 
@@ -26,7 +24,6 @@ CVSplit = tuple[NDArray[np.intp], NDArray[np.intp]]
 class PLSFamilyPathEvaluation:
     """Numerical result for one matched-CV PLS-family comparison."""
 
-    case: str
     cv_splits: list[CVSplit]
     pipls_searches: dict[ResponseSubspace, PiPLSSearchCV]
     pls_path: PLSComponentPath
@@ -50,89 +47,34 @@ def materialize_comparison_cv_splits(
     ]
 
 
-def make_pipls_search(
-    case: str,
-    *,
-    response_subspace: ResponseSubspace,
-    cv_splits: list[CVSplit],
-) -> PiPLSSearchCV:
-    """Build one Pi-PLS search using the maintained case-specific configuration."""
-
-    estimator = PiPLSRegression(
-        n_components=1,
-        rank_selection=FixedRank(1),
-        response_subspace=response_subspace,
-        svd_solver="full" if case == "tobacco" else "auto",
-    )
-    if case == "pulp":
-        return PiPLSSearchCV(
-            estimator=estimator, cv=cv_splits, rank_selection=CVRank(), refit=False
-        )
-    if case == SYNTHETIC_STRESS_CASE:
-        return PiPLSSearchCV(
-            refit=False,
-            estimator=estimator,
-            rank_selection=CVRank(),
-            cv=cv_splits,
-        )
-    if case == "sugarcane":
-        return PiPLSSearchCV(
-            refit=False,
-            estimator=estimator,
-            rank_selection=CVRank(search_method="adaptive"),
-            cv=cv_splits,
-        )
-    if case == "tobacco":
-        # Keep Tobacco parallelism bounded because the high-dimensional spectral
-        # comparison is expensive and each worker also performs matrix operations.
-        return PiPLSSearchCV(
-            refit=False,
-            estimator=estimator,
-            rank_selection=CVRank(search_method="adaptive"),
-            n_jobs=4,
-            cv=cv_splits,
-        )
-    raise ValueError(f"Unknown comparison case: {case!r}.")
+def comparison_search_settings(case: str) -> tuple[Literal["exhaustive", "adaptive"], int | None]:
+    """Use adaptive search for spectra and bound Tobacco parallelism."""
+    if case not in COMPARISON_CASES:
+        raise ValueError(f"Unknown comparison case: {case!r}.")
+    method = "adaptive" if case in ("sugarcane", "tobacco") else "exhaustive"
+    return method, 4 if case == "tobacco" else None
 
 
 def evaluate_pls_family_paths(
-    case: str,
     X: ArrayLike,
     Y: ArrayLike,
     *,
-    response_subspaces: Sequence[ResponseSubspace] = (
-        "cross_covariance",
-        "least_squares",
-    ),
+    searches: dict[ResponseSubspace, PiPLSSearchCV],
 ) -> PLSFamilyPathEvaluation:
-    """Evaluate requested Pi-PLS policies and ordinary PLS on one shared protocol."""
-
-    requested = tuple(response_subspaces)
-    if not requested:
-        raise ValueError("response_subspaces must contain at least one policy.")
-    if len(set(requested)) != len(requested):
-        raise ValueError("response_subspaces must not contain duplicate policies.")
+    """Fit the supplied searches and ordinary PLS on one materialized protocol."""
+    if not searches:
+        raise ValueError("At least one Pi-PLS search is required.")
 
     cv_splits = materialize_comparison_cv_splits(X, Y)
-    searches: dict[ResponseSubspace, PiPLSSearchCV] = {}
-    reference_components: NDArray[np.intp] | None = None
-    for response_subspace in requested:
-        search = make_pipls_search(
-            case,
-            response_subspace=response_subspace,
-            cv_splits=cv_splits,
-        ).fit(X, Y)
-        searches[response_subspace] = search
-        components = search.component_path_.n_components
-        if reference_components is None:
-            reference_components = components
-        elif not np.array_equal(reference_components, components):
-            raise RuntimeError(
-                "Requested Pi-PLS response-subspace paths must contain the same component counts."
-            )
+    for search in searches.values():
+        search.set_params(cv=cv_splits).fit(X, Y)
 
-    if reference_components is None:
-        raise RuntimeError("No Pi-PLS component path was evaluated.")
+    reference_components = next(iter(searches.values())).component_path_.n_components
+    if any(
+        not np.array_equal(reference_components, search.component_path_.n_components)
+        for search in searches.values()
+    ):
+        raise RuntimeError("Pi-PLS paths must contain the same component counts.")
 
     pls_path = evaluate_pls_component_path(
         X,
@@ -144,7 +86,6 @@ def evaluate_pls_family_paths(
         raise RuntimeError("Pi-PLS and ordinary PLS paths must contain the same component counts.")
 
     return PLSFamilyPathEvaluation(
-        case=case,
         cv_splits=cv_splits,
         pipls_searches=searches,
         pls_path=pls_path,

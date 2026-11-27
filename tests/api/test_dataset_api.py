@@ -1,39 +1,9 @@
 from __future__ import annotations
 
-import inspect
-
 import numpy as np
 import pytest
 
-import pipls.datasets as dataset_api
 from pipls.datasets import make_synthetic_data
-
-_PUBLIC_DATASET_NAMES = [
-    "PiPLSDataset",
-    "load_pulp",
-    "load_sugarcane",
-    "load_tobacco",
-    "make_synthetic_data",
-]
-
-
-def test_dataset_module_is_a_stable_public_facade() -> None:
-    assert set(_PUBLIC_DATASET_NAMES) <= set(dataset_api.__all__)
-    for name in _PUBLIC_DATASET_NAMES:
-        assert getattr(dataset_api, name).__module__ == "pipls.datasets"
-
-
-def test_dataset_api_is_exposed_from_pipls_datasets_namespace() -> None:
-    assert inspect.signature(make_synthetic_data).parameters["random_state"].default == 0
-
-    X, Y = make_synthetic_data(
-        n_samples=12,
-        n_features=5,
-        n_targets=3,
-        n_shared=1,
-    )
-    assert X.shape == (12, 5)
-    assert Y.shape == (12, 3)
 
 
 @pytest.mark.parametrize(

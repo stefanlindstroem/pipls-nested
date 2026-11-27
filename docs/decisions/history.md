@@ -90,15 +90,13 @@ Inspection developed from package-owned plotters and report objects into validat
 numerical results with caller-owned rendering. Intermediate atomic plotters and direct-rendering
 migration records are historical. The package owns coordinates, diagnostics, and orientation; users
 and examples own Matplotlib artists, panels, labels, layout, and file output. The maintained Pulp
-biplot uses one complete example-local renderer with optional line-aware `textalloc` placement and a
-plain-Matplotlib fallback; tutorial readers see only the numerical biplot coordinates and one local
-plotting call. This supersedes the earlier label-only and `adjustText` arrangements while preserving
-the non-fatal fallback rule.
+biplot now exposes chart construction and endpoint annotations in the numbered example, without
+an external label allocator.
 
-The final Pulp annotation sequence first made an external allocator optional, then replaced
-`adjustText` with line-aware `textalloc`, and finally consolidated the example-local biplot into one
-complete renderer with a plain-Matplotlib fallback. Exact font sizes, placement-distance tuning,
-and helper-refactoring steps are historical implementation details. A later presentation migration
+The Pulp annotation sequence first made an external allocator optional, then replaced
+`adjustText` with line-aware `textalloc`. Subsequent simplification moved chart construction into
+the numbered example and removed the allocator, retaining direct Matplotlib endpoint annotations.
+Exact font sizes, placement-distance tuning, and helper-refactoring steps are historical details. A later presentation migration
 made response-wise selection-conditioned OOF $R^2$ the visible scalar diagnostic in the complete
 real-data workflows while keeping standardized RMSE available numerically and preserving explicit
 OOF versus fitted-value provenance.

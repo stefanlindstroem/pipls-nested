@@ -6,7 +6,6 @@ import argparse
 import hashlib
 import json
 import runpy
-import shutil
 import sys
 from pathlib import Path
 
@@ -30,14 +29,14 @@ from matplotlib.figure import Figure  # noqa: E402
 from sklearn.model_selection import RepeatedKFold  # noqa: E402
 
 from pipls import PiPLSSearchCV  # noqa: E402
-from pipls.component_path import PiPLSSelection  # noqa: E402
+from pipls.component_path import Selection  # noqa: E402
 from pipls.datasets import PiPLSDataset  # noqa: E402
 from pipls.inspection import (  # noqa: E402
     PredictionDiagnostics,
     prediction_diagnostics,
 )
 from pipls.selection import EPVRank  # noqa: E402
-from pipls.validation import PiPLSOOFReport  # noqa: E402
+from pipls.validation import OOFReport  # noqa: E402
 
 DEFAULT_OUTPUT_DIR = REPOSITORY_ROOT / "docs" / "assets" / "generated" / "pulp"
 DOMAIN_PREDICTOR_RELATIVE_TOLERANCE = 0.15
@@ -279,7 +278,10 @@ def _render_residuals_vs_predicted(
     axis.axhline(0.0, linewidth=1.0, linestyle="--", color="0.35")
     axis.set_xlabel("Nested CV-predicted response (standardized)")
     axis.set_ylabel("Standardized residual")
-    axis.set_title(r"Pulp $\Pi$-PLS — Nested CV predictions")
+    axis.set_title(
+        r"Pulp $\Pi$-PLS — Nested CV predictions"
+        "\nAveraged OOF; component count chosen on all data"
+    )
     axis.legend(title="Response", fontsize="small", ncols=2)
     # --8<-- [end:render-pulp-residuals-vs-predicted]
     _save_svg(figure, output_path)
@@ -382,12 +384,12 @@ def _write_manifest(
     *,
     data: PiPLSDataset,
     search: PiPLSSearchCV,
-    selection: PiPLSSelection,
-    report: PiPLSOOFReport,
+    selection: Selection,
+    report: OOFReport,
     oof_diagnostics: PredictionDiagnostics,
     fitted_diagnostics: PredictionDiagnostics,
     displayed_components: tuple[int, ...],
-    epv_selection: PiPLSSelection,
+    epv_selection: Selection,
     epv_refit_rank: int,
     inner_cv: RepeatedKFold,
     outer_cv: RepeatedKFold,
@@ -483,9 +485,7 @@ def _write_manifest(
 def render_pulp_tutorial_assets(output_dir: Path = DEFAULT_OUTPUT_DIR) -> Path:
     """Run the maintained showcase once, then render documentation-only illustrations."""
     output_dir = output_dir.resolve()
-    if output_dir.exists():
-        shutil.rmtree(output_dir)
-    output_dir.mkdir(parents=True)
+    output_dir.mkdir(parents=True, exist_ok=True)
 
     showcase = runpy.run_path(
         str(EXAMPLES_DIR / "04_pulp_real_data.py"),
@@ -529,7 +529,7 @@ def render_pulp_tutorial_assets(output_dir: Path = DEFAULT_OUTPUT_DIR) -> Path:
     # Extended diagnostics are not required in the introductory executable example.
     # --8<-- [start:pulp-final-fit-diagnostics]
     fitted_diagnostics = prediction_diagnostics(
-        Y, model.predict(X), prediction_kind="fitted values",
+        Y, model.predict(X), prediction_kind="fitted",
     )
     # --8<-- [end:pulp-final-fit-diagnostics]
     _render_residuals_vs_predicted(

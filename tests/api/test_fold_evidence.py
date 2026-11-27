@@ -140,6 +140,10 @@ def test_fold_evidence_rejects_invalid_records(data):
         replace(fold, train_indices=fold.validation_indices)
     with pytest.raises(ValueError, match="positive"):
         replace(fold, response_scale=np.zeros(3))
+    with pytest.raises(ValueError, match="response_scale.*real-valued"):
+        replace(fold, response_scale=fold.response_scale + 1j)
+    with pytest.raises(ValueError, match="predictions.*real-valued"):
+        replace(fold, predictions=fold.predictions + 1j)
     with pytest.raises(ValueError, match="align"):
         replace(fold, predictions=fold.predictions[:-1])
     with pytest.raises(ValueError, match="subsets"):

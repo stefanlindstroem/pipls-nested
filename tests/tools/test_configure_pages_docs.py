@@ -1,82 +1,24 @@
-from __future__ import annotations
-
-import os
-import subprocess
-import sys
 from pathlib import Path
 
 import pytest
-import yaml
+
+from tools.configure_pages_docs import _pages_site_url, write_pages_config
 
 
-def _repository_root() -> Path:
-    return Path(__file__).resolve().parents[2]
+def test_pages_site_urls() -> None:
+    assert _pages_site_url("openai/pipls") == "https://openai.github.io/pipls/"
+    assert _pages_site_url("openai/openai.github.io") == "https://openai.github.io/"
 
 
-def _run_configure_pages_docs(
-    *,
-    output: Path,
-    repository: str,
-    server_url: str = "https://github.com",
-    branch: str = "main",
-) -> subprocess.CompletedProcess[str]:
-    return subprocess.run(
-        [
-            sys.executable,
-            str(_repository_root() / "tools" / "configure_pages_docs.py"),
-            "--repository",
-            repository,
-            "--server-url",
-            server_url,
-            "--branch",
-            branch,
-            "--output",
-            str(output),
-        ],
-        cwd=_repository_root(),
-        capture_output=True,
-        text=True,
-        check=False,
+def test_configure_pages_docs_creates_overlay(tmp_path: Path) -> None:
+    source = tmp_path / "mkdocs.yml"
+    source.touch()
+    output = tmp_path / "pages.yml"
+    write_pages_config(
+        source=source, output=output, repository="openai/pipls",
+        server_url="https://github.com", branch="trunk",
     )
-
-
-def test_configure_pages_docs_writes_project_site_overlay(tmp_path: Path) -> None:
-    output = tmp_path / "pages" / "mkdocs.yml"
-    output.parent.mkdir()
-
-    completed = _run_configure_pages_docs(
-        output=output,
-        repository="openai/pipls",
-        branch="trunk",
-    )
-
-    assert completed.returncode == 0, completed.stderr
-    config = yaml.safe_load(output.read_text(encoding="utf-8"))
-    expected_inherit = Path(
-        os.path.relpath(
-            (_repository_root() / "mkdocs.yml").resolve(),
-            start=output.parent.resolve(),
-        )
-    ).as_posix()
-    assert config == {
-        "INHERIT": expected_inherit,
-        "site_url": "https://openai.github.io/pipls/",
-        "repo_url": "https://github.com/openai/pipls",
-        "edit_uri": "edit/trunk/docs/",
-    }
-
-
-def test_configure_pages_docs_writes_user_site_url(tmp_path: Path) -> None:
-    output = tmp_path / "mkdocs.yml"
-
-    completed = _run_configure_pages_docs(
-        output=output,
-        repository="openai/openai.github.io",
-    )
-
-    assert completed.returncode == 0, completed.stderr
-    config = yaml.safe_load(output.read_text(encoding="utf-8"))
-    assert config["site_url"] == "https://openai.github.io/"
+    assert output.is_file()
 
 
 @pytest.mark.parametrize(
@@ -87,20 +29,13 @@ def test_configure_pages_docs_writes_user_site_url(tmp_path: Path) -> None:
         ("openai/pipls", "https://github.com", ""),
     ],
 )
-def test_configure_pages_docs_rejects_invalid_inputs(
-    tmp_path: Path,
-    repository: str,
-    server_url: str,
-    branch: str,
-) -> None:
-    output = tmp_path / "mkdocs.yml"
-
-    completed = _run_configure_pages_docs(
-        output=output,
-        repository=repository,
-        server_url=server_url,
-        branch=branch,
-    )
-
-    assert completed.returncode != 0
+def test_configure_pages_docs_rejects_invalid_inputs(tmp_path, repository, server_url, branch):
+    source = tmp_path / "mkdocs.yml"
+    source.touch()
+    output = tmp_path / "pages.yml"
+    with pytest.raises(ValueError):
+        write_pages_config(
+            source=source, output=output, repository=repository,
+            server_url=server_url, branch=branch,
+        )
     assert not output.exists()

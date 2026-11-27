@@ -16,34 +16,34 @@ matrix symbols that must render in bold. Descriptive, role, block, method, and e
 are upright with `\mathrm`, for example $d_{\mathrm{p}}$,
 $\boldsymbol{\Lambda}_{\mathrm{s}}$, $\mathbf{L}_{\mathrm{sp}}$,
 $\mathbf{U}_{\mathrm{X}}$, and $h_{\mathrm{max}}$. Mathematical indices and dimensions remain
-italic, for example $D_k$, $D_{kk}$, $P_{:k}$, $s_i$, $r_\pi$, and $\mathbf{I}_p$.
+italic, for example $D_k$, $D_{kk}$, $P_{:k}$, $s_i$, $r_\Pi$, and $\mathbf{I}_p$.
 
 | Quantity | Shape | Meaning |
 |---|---:|---|
 | $\mathbf{X}_{\mathrm{cs}}$ | $(n,p)$ | centered, optionally scaled predictors |
 | $\mathbf{Y}_{\mathrm{cs}}$ | $(n,q)$ | centered, optionally scaled responses |
-| $\mathbf{\Pi}$ | $(p,r_\pi)$ | retained predictor basis from the leading right singular vectors of $\mathbf{X}_{\mathrm{cs}}$ |
-| $\mathbf{Z}$ | $(n,r_\pi)$ | retained predictor scores, $\mathbf{Z}=\mathbf{X}_{\mathrm{cs}}\mathbf{\Pi}$ |
+| $\boldsymbol{\Pi}$ | $(p,r_\Pi)$ | retained predictor basis from the leading right singular vectors of $\mathbf{X}_{\mathrm{cs}}$ |
+| $\mathbf{Z}$ | $(n,r_\Pi)$ | retained predictor scores, $\mathbf{Z}=\mathbf{X}_{\mathrm{cs}}\boldsymbol{\Pi}$ |
 | $\mathbf{C}$ | $(q,h)$ | orthonormal response basis selected by the configured response-subspace policy |
-| $\mathbf{W}$ | $(r_\pi,h)$ | least-squares map from $\mathbf{Z}$ to $\mathbf{Y}_{\mathrm{cs}}\mathbf{C}$ |
-| $\mathbf{M}$ | $(r_\pi,h)$ | left singular vectors of $\mathbf{W}$ |
+| $\mathbf{W}$ | $(r_\Pi,h)$ | least-squares map from $\mathbf{Z}$ to $\mathbf{Y}_{\mathrm{cs}}\mathbf{C}$ |
+| $\mathbf{M}$ | $(r_\Pi,h)$ | left singular vectors of $\mathbf{W}$ |
 | $\mathbf{D}$ | $(h,h)$ | nonnegative diagonal dilation matrix |
 | $\mathbf{N}$ | $(h,h)$ | right singular vectors of $\mathbf{W}$ |
-| $\mathbf{P}$ | $(p,h)$ | orthonormal predictor directions, $\mathbf{P}=\mathbf{\Pi}\mathbf{M}$ |
+| $\mathbf{P}$ | $(p,h)$ | orthonormal predictor directions, $\mathbf{P}=\boldsymbol{\Pi}\mathbf{M}$ |
 | $\mathbf{Q}$ | $(q,h)$ | orthonormal response directions, $\mathbf{Q}=\mathbf{C}\mathbf{N}$ |
 
 Admissibility requires
 
 \begin{equation}
-1\le h\le\min(r_\pi,q),
+1\le h\le\min(r_\Pi,q),
 \qquad
-r_\pi\le\min(n,p).
+r_\Pi\le\min(n,p).
 \end{equation}
 
 ## Terminology and orientation
 
-$\mathbf{\Pi}$ is the retained predictor basis and
-$\mathbf{\Pi}\mathbf{\Pi}^{\mathsf T}$ is the retained-subspace projector. The columns of
+$\boldsymbol{\Pi}$ is the retained predictor basis and
+$\boldsymbol{\Pi}\boldsymbol{\Pi}^{\mathsf T}$ is the retained-subspace projector. The columns of
 $\mathbf{P}$ and $\mathbf{Q}$ are orthonormal predictor and response directions. The projectors
 onto their final spans are $\mathbf{P}\mathbf{P}^{\mathsf T}$ and
 $\mathbf{Q}\mathbf{Q}^{\mathsf T}$; neither $\mathbf{P}$ nor $\mathbf{Q}$ is itself a
@@ -52,8 +52,8 @@ projection matrix.
 For each $k$, $D_k=D_{kk}$ is the dilation of paired latent mode
 $(P_{:k},D_k,Q_{:k})$. The matrices $\mathbf{X}_{\mathrm{cs}}\mathbf{P}$ and
 $\mathbf{Y}_{\mathrm{cs}}\mathbf{Q}$ contain predictor and response scores. Public
-`n_components` counts the $h$ paired latent modes, while public `predictor_rank` denotes the retained
-predictor-subspace dimension $r_\pi$.
+`n_components` counts the $h$ paired latent modes, while fitted `predictor_rank_` denotes the realized retained
+predictor-subspace dimension $r_\Pi$.
 
 The package's weighted response directions have response-by-mode orientation
 $\mathbf{Q}\mathbf{D}$, and
@@ -68,7 +68,7 @@ The public decomposition fields are `predictor_directions` and `response_directi
 PLS-style fitted attributes remain `x_rotations_` and `y_rotations_`. Predictor and response
 directions are not the estimator's separate least-squares reconstruction loadings.
 
-The private core additionally requires $r_\pi$ not to exceed the numerical rank of the supplied
+The private core additionally requires $r_\Pi$ not to exceed the numerical rank of the supplied
 predictor matrix. For thin-SVD singular values $s_i$, numerical rank is determined by
 $s_i>\tau_{\mathrm{X}}$, where
 
@@ -85,26 +85,26 @@ For the thin SVD
 =\mathbf{U}_{\mathrm{X}}\mathbf{S}_{\mathrm{X}}\mathbf{V}_{\mathrm{X}}^{\mathsf T},
 \end{equation}
 
-retain the first $r_\pi$ right singular vectors in $\mathbf{\Pi}$. The retained-subspace projector
+retain the first $r_\Pi$ right singular vectors in $\boldsymbol{\Pi}$. The retained-subspace projector
 and predictor decomposition are
 
 \begin{equation}
-\mathbf{\Pi}^{\mathsf T}\mathbf{\Pi}=\mathbf{I}_{r_\pi},
+\boldsymbol{\Pi}^{\mathsf T}\boldsymbol{\Pi}=\mathbf{I}_{r_\Pi},
 \end{equation}
 
 \begin{equation}
 \mathbf{X}_{\mathrm{cs}}
 =
-\mathbf{X}_{\mathrm{cs}}\mathbf{\Pi}\mathbf{\Pi}^{\mathsf T}
+\mathbf{X}_{\mathrm{cs}}\boldsymbol{\Pi}\boldsymbol{\Pi}^{\mathsf T}
 +
 \mathbf{X}_{\mathrm{cs}}
-(\mathbf{I}_p-\mathbf{\Pi}\mathbf{\Pi}^{\mathsf T}).
+(\mathbf{I}_p-\boldsymbol{\Pi}\boldsymbol{\Pi}^{\mathsf T}).
 \end{equation}
 
 Set
 
 \begin{equation}
-\mathbf{Z}=\mathbf{X}_{\mathrm{cs}}\mathbf{\Pi}.
+\mathbf{Z}=\mathbf{X}_{\mathrm{cs}}\boldsymbol{\Pi}.
 \end{equation}
 
 The configured `response_subspace` policy selects an orthonormal response basis satisfying
@@ -132,7 +132,7 @@ publication, choose $\mathbf{C}$ and $\mathbf{W}$ jointly by
 (\mathbf{C}_{\mathrm{LS}},\mathbf{W}_{\mathrm{LS}})
 =
 \arg\min_{\substack{\mathbf{C}^{\mathsf T}\mathbf{C}=\mathbf{I}_h\\
-\mathbf{W}\in\mathbb{R}^{r_\pi\times h}}}
+\mathbf{W}\in\mathbb{R}^{r_\Pi\times h}}}
 \left\|
 \mathbf{Y}_{\mathrm{cs}}-\mathbf{Z}\mathbf{W}\mathbf{C}^{\mathsf T}
 \right\|_{\mathrm{F}}^2.
@@ -152,9 +152,9 @@ With $\mathbf{P}_{\mathbf{Z}}=\mathbf{Z}\mathbf{Z}^{+}$, eliminating $\mathbf{W}
 
 This is the rank-$h$ reduced-rank-regression response subspace for regression of
 $\mathbf{Y}_{\mathrm{cs}}$ on the retained predictor coordinates $\mathbf{Z}$. For fixed
-$(h,r_\pi)$, its training residual cannot exceed that of the cross-covariance policy, apart from
+$(h,r_\Pi)$, its training residual cannot exceed that of the cross-covariance policy, apart from
 numerical tolerance. The two policies have the same fitted regression map when $q=1$ and when the
-complete response space is retained with $h=q\le r_\pi$.
+complete response space is retained with $h=q\le r_\Pi$.
 
 Solve
 
@@ -177,7 +177,7 @@ D_1\ge\cdots\ge D_h\ge0.
 Define
 
 \begin{equation}
-\mathbf{P}=\mathbf{\Pi}\mathbf{M},
+\mathbf{P}=\boldsymbol{\Pi}\mathbf{M},
 \qquad
 \mathbf{Q}=\mathbf{C}\mathbf{N}.
 \end{equation}
@@ -197,7 +197,7 @@ and the diagonal latent relation is
 =
 \mathbf{X}_{\mathrm{cs}}\mathbf{P}\mathbf{D}
 +
-\mathbf{E}_\pi.
+\mathbf{E}_\Pi.
 \end{equation}
 
 The centered/scaled regression map is
@@ -207,7 +207,7 @@ The centered/scaled regression map is
 =
 \mathbf{P}\mathbf{D}\mathbf{Q}^{\mathsf T}
 =
-\mathbf{\Pi}\mathbf{W}\mathbf{C}^{\mathsf T}.
+\boldsymbol{\Pi}\mathbf{W}\mathbf{C}^{\mathsf T}.
 \end{equation}
 
 Fitted values must agree under both factorizations:
@@ -218,14 +218,15 @@ Fitted values must agree under both factorizations:
 \mathbf{Z}\mathbf{W}\mathbf{C}^{\mathsf T}.
 \end{equation}
 
-After $\mathbf{\Pi}$ is fixed, the nominal fitted dimension is
+After $\boldsymbol{\Pi}$ is fixed, the generic rank-$h$ map has nominal parameter dimension
 
 \begin{equation}
-(r_\pi+q-h)h.
+(r_\Pi+q-h)h.
 \end{equation}
 
 This count is based on $\mathbf{M}$, $\mathbf{D}$, and $\mathbf{Q}$; the entries of
-$\mathbf{P}=\mathbf{\Pi}\mathbf{M}$ are not independently free.
+$\mathbf{P}=\boldsymbol{\Pi}\mathbf{M}$ are not independently free. The actual map rank is at most $h$; equality requires positive retained
+dilations. This dimension is not a statistical effective degrees-of-freedom estimate.
 
 Repeated or nearly repeated singular values identify invariant subspaces, not intrinsically
 numbered basis vectors. Tests must compare projection matrices, principal angles, singular values,
@@ -239,7 +240,7 @@ partition. The hard/default integer path
 ceiling is
 
 \begin{equation}
-r_{\pi,\mathrm{hard}}
+r_{\Pi,\mathrm{hard}}
 =
 \min\left[
  p_{\mathrm{min}},
@@ -248,16 +249,16 @@ r_{\pi,\mathrm{hard}}
 \right].
 \end{equation}
 
-With `max_predictor_rank=None`, automatic search uses this complete hard-feasible domain. For an
+With `max_rank=None`, automatic search uses this complete hard-feasible domain. For an
 explicit integer $r_{\mathrm{user}}$, the effective search ceiling is
 
 \begin{equation}
-r_{\pi,\mathrm{max}}
+r_{\Pi,\mathrm{max}}
 =
-\min\left[r_{\pi,\mathrm{hard}},r_{\mathrm{user}}\right].
+\min\left[r_{\Pi,\mathrm{hard}},r_{\mathrm{user}}\right].
 \end{equation}
 
-Otherwise $r_{\pi,\mathrm{max}}=r_{\pi,\mathrm{hard}}$.
+Otherwise $r_{\Pi,\mathrm{max}}=r_{\Pi,\mathrm{hard}}$.
 
 The default `EPVRank` policy resolves predictor rank independently in each fitting partition,
 using the sample count and verified numerical rank of that partition, with an optional user cap.

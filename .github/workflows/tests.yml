@@ -4,6 +4,9 @@ on:
   push:
   pull_request:
 
+permissions:
+  contents: read
+
 jobs:
   minimum-dependencies:
     name: Minimum dependencies (Python 3.10)
@@ -40,7 +43,7 @@ jobs:
         with:
           python-version: "3.12"
       - run: python -m pip install --upgrade pip
-      - run: python -m pip install -e ".[dev]"
+      - run: python -m pip install -e ".[examples]"
       - run: make examples
 
   quality:
@@ -85,35 +88,7 @@ jobs:
         with:
           python-version: ${{ matrix.python-version }}
       - run: python -m pip install --upgrade pip
-      - run: python -m pip install -e ".[dev]"
-      - name: Show resolved versions
-        run: |
-          python - <<'PY'
-          import sys
-
-          import joblib
-          import numpy
-          import sklearn
-
-          print(f"Python {sys.version.split()[0]}")
-          print(f"NumPy {numpy.__version__}")
-          print(f"scikit-learn {sklearn.__version__}")
-          print(f"joblib {joblib.__version__}")
-          PY
-      - run: make test
-
-  latest-dependencies:
-    name: Latest dependencies (Python 3.14)
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-python@v7
-        with:
-          python-version: "3.14"
-      - run: python -m pip install --upgrade pip
-      - run: >-
-          python -m pip install --upgrade -e ".[dev]"
-          "numpy<3" "scikit-learn<2" "joblib<2"
+      - run: python -m pip install --upgrade -e ".[dev]" numpy scikit-learn joblib
       - name: Show resolved versions
         run: |
           python - <<'PY'

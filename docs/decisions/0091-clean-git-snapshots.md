@@ -28,6 +28,9 @@ Create snapshots from `git archive HEAD`, not from a worktree copy.
    committed handoff metadata inside the archive.
 6. Relative output paths are resolved against the caller's current directory before temporary
    staging begins.
+7. Existing snapshot archives may be overwritten, but destinations referring to tracked files
+   are rejected.
+8. The package version is read from the archived source without importing the package.
 
 Tests exercise clean, modified, staged, nonignored-untracked, and ignored-file cases in isolated
 Git repositories. CI no longer installs or depends on `rsync` for snapshot creation.

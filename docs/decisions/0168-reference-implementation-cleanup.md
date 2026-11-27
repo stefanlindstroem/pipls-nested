@@ -13,7 +13,8 @@ implementation branches. Retain the mathematical construction, both response-sub
 fixed/EPV/CV rank rules, exhaustive/adaptive search, manual and tolerance-based component
 selection, native nested and ordinary validation, repeated/partial evidence, grouped and temporal
 splits, pipelines, independent scaling, inspection, numerical safeguards and immutable evidence.
-Randomized predictor SVD is the only identified capability eligible for removal after measurement.
+Randomized predictor SVD was the only identified capability eligible for removal after measurement;
+it has subsequently been removed under revised [Decision 0008](0008-predictor-svd-policy.md).
 No new dependencies or compatibility aliases are planned.
 
 ## N24 instructional simplification (implemented)
@@ -41,7 +42,7 @@ refit remains independent. Retain only useful basis columns in read-only storage
 remaining budget fit normally. This is not a whole-process or worker-memory cap. No learned
 cache is stored on the estimator or shared across splits or fit calls.
 
-Retain Decision [0008](0008-predictor-svd-policy.md), including `svd_solver`, `random_state`,
+At N25, retain Decision [0008](0008-predictor-svd-policy.md), including `svd_solver`, `random_state`,
 automatic solver thresholds and solver/rank diagnostics. Explicit randomized SVD and mixed
 exact/randomized auto domains take the ordinary candidate path; so do pipelines and regression
 subclasses. This preserves stochastic preprocessing and approximation semantics. In an
@@ -166,7 +167,8 @@ not just this patch.
 
 The primary reductions are in the instructional layer and redundant execution/selection
 interfaces. Additional scientific and numerical qualification accounts for increased test code.
-Retain the specialized inner search engine and both SVD solver policies. The outer execution
+N26 retained the specialized inner search engine and both SVD solver policies. The latter
+choice is superseded by revised Decision 0008. The outer execution
 API and the obsolete string-based selection and refitting resolution machinery are absent.
 Native validation remains the execution owner; report construction is evidence processing.
 The default standardized MSE scorer is a public callable, and the general search estimator
@@ -199,5 +201,5 @@ The actual maintained examples retain the Pulp manual selection (h=3, rank=9), n
 CV-MSE 0.302 (SD 0.170), Sugarcane EPV selection (h=4, refit rank=12), ordinary CV-MSE
 0.083, and Tobacco adaptive selection (h=9, rank=35), ordinary CV-MSE 0.116, to the
 reported precision. These are checks of the integrated workflow, not new controlled timing
-benchmarks. N25's measured computational benefits and randomized-SVD retention decision
-remain unchanged. Committed static diagrams are unchanged and need not be regenerated.
+benchmarks. N25's measured computational benefits remain historical evidence; its solver
+retention decision is superseded by revised Decision 0008. Committed static diagrams are unchanged and need not be regenerated.

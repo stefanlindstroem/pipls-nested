@@ -6,7 +6,6 @@ import argparse
 import hashlib
 import json
 import runpy
-import shutil
 import sys
 from pathlib import Path
 
@@ -36,9 +35,7 @@ def render_quick_start_tutorial_assets(output_dir: Path = DEFAULT_OUTPUT_DIR) ->
     """Generate the quick-start figure and return the semantic manifest path."""
 
     output_dir = output_dir.resolve()
-    if output_dir.exists():
-        shutil.rmtree(output_dir)
-    output_dir.mkdir(parents=True)
+    output_dir.mkdir(parents=True, exist_ok=True)
 
     figure_path = output_dir / FIGURE_FILENAMES[0]
     example = runpy.run_path(

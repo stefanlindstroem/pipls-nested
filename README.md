@@ -14,10 +14,9 @@ particularly suited to process data, where it can support both property predicti
 interpretation of predictor–response relationships. `pipls` provides a scikit-learn-style Python
 implementation for model selection, prediction, and interpretation.
 
-Across the synthetic experiments and real-world datasets examined in the accompanying study,
-Π-PLS achieved competitive or better predictive performance relative to standard PLS at a fixed
-component count. In other words, Π-PLS attains comparable predictive performance with fewer latent
-components, yielding a more parsimonious model. Each latent mode links one predictor direction to
+In the synthetic experiments and real-world datasets examined in the companion paper, Π-PLS
+often achieved competitive prediction with fewer components than standard PLS. It was not
+uniformly the lowest-error estimator. Each latent mode links one predictor direction to
 one response direction through a non-negative coupling strength, supporting both prediction and
 direct, mode-wise interpretation.
 
@@ -25,7 +24,8 @@ direct, mode-wise interpretation.
 
 ## Why Π-PLS?
 
-- **Prediction and interpretation in one structure.** The factorization
+- **Prediction and interpretation in one structure.** In centered, optionally scaled coordinates,
+  the factorization
   $\widehat{\mathbf{Y}}=\mathbf{X}\mathbf{P}\mathbf{D}\mathbf{Q}^{\top}$ provides both the
   prediction model and the basis for examining predictor directions, response directions, mode
   strengths, and regression coefficients.
@@ -38,8 +38,8 @@ direct, mode-wise interpretation.
 ## How it works
 
 1. **Retain a predictor panorama.** An SVD of the predictor matrix $\mathbf{X}$ defines a
-   rank-controlled predictor basis $\mathbf{\Pi}$ and the corresponding retained scores
-   $\mathbf{Z}=\mathbf{X}\mathbf{\Pi}$, where $r_\pi$ controls the dimension of the retained
+   rank-controlled predictor basis $\boldsymbol{\Pi}$ and the corresponding retained scores
+   $\mathbf{Z}=\mathbf{X}\boldsymbol{\Pi}$, where $r_\Pi$ controls the dimension of the retained
    predictor representation.
 2. **Identify the response-linked latent relation.** The default construction identifies an
    $h$-dimensional response subspace from the cross-covariance between $\mathbf{Z}$ and
@@ -48,7 +48,7 @@ direct, mode-wise interpretation.
    $\mathbf{P}$, orthonormal response directions $\mathbf{Q}$, and the non-negative diagonal
    coupling matrix $\mathbf{D}$.
 
-The two rank controls satisfy $h \leq r_\pi$, where $r_\pi$ governs the breadth of the retained
+The two structural dimensions satisfy $h \leq r_\Pi$, where $r_\Pi$ governs the breadth of the retained
 predictor representation, while $h$ is the component count, i.e., the size of the final paired
 model. The [theory overview](docs/theory.md) gives the complete derivation.
 
@@ -79,7 +79,8 @@ discussion.
 Π-PLS is developed using a structured, human-guided workflow with LLM assistance. Human maintainers
 retain responsibility for scientific and software decisions, and all LLM-assisted changes are
 reviewed and validated before inclusion. See [CONTRIBUTING.md](CONTRIBUTING.md) for contributor
-guidance; coding assistants should begin with [`AGENTS.md`](AGENTS.md).
+guidance; coding assistants working in a Git checkout should begin with
+[`AGENTS.md`](https://github.com/stefanlindstroem/pipls/blob/main/AGENTS.md).
 
 ## Citation and license
 

@@ -19,15 +19,12 @@ render named result arrays with ordinary Matplotlib so scientific coordinates, s
 legends, layout, and output remain visible and caller-controlled.
 
 `biplot_coordinates()` remains package-owned because balancing score and loading coordinates is a
-numerical operation. Annotated biplots use Matplotlib arrows and text artists. The optional external
-`textalloc` package may reposition Pulp predictor labels after final axis configuration while
-treating predictor-arrow shafts and other predictor labels as obstacles; sample-score points are
-not allocator obstacles. Maintained Pulp rendering falls back to ordinary Matplotlib endpoint
-labels when `textalloc` is unavailable. Automatic label placement and its tuning are heuristic and
-are not part of the Pi-PLS numerical contract.
+numerical operation. Annotated biplots use Matplotlib arrows and endpoint labels with a small
+fixed graphical offset. Automatic label allocation is not required; users may adapt annotation
+placement for their own figures.
 
-Matplotlib and `textalloc` remain optional dependencies under the `examples`, `docs`, and `dev`
-extras. The runtime package imports neither package. Plotting helpers may be local to the example
+Matplotlib remains an optional dependency under the `examples`, `docs`, and `dev`
+extras. The runtime package does not import it. Plotting helpers may be local to the example
 or renderer that owns a figure, but no shared example framework or installed plotting layer may
 hide the numerical inputs or report composition.
 
@@ -39,5 +36,5 @@ hide the numerical inputs or report composition.
 - Behavioral tests protect runtime imports without graphics dependencies, absence of a package-
   owned plotting module, and focused renderer semantics with bounded inputs. Complete tutorial
   rendering and generated-artifact integration are owned by the strict documentation target.
-- Exact visual styling, source arrangement, automatically adjusted label positions, and
-  incidental artist counts are not compatibility contracts.
+- Exact visual styling, source arrangement, label positions, and incidental artist counts
+  are not compatibility contracts.

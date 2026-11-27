@@ -4,7 +4,8 @@
 copies; the module does not render figures or write files. `pipls_display_factors()` is specific to
 Π-PLS, while latent structure, biplot coordinates, observation diagnostics, and prediction
 diagnostics use PLS-family quantities and can also accept compatible fitted PLS estimators.
-Finite inputs either produce finite float64 inspection quantities or raise `ValueError` when a
+Inspection requires real-valued numerical inputs; complex arrays are rejected. Finite real
+inputs either produce finite float64 inspection quantities or raise `ValueError` when a
 requested derived quantity is not representable.
 
 The [Pulp tutorial](tutorials/pulp.md#interpret-representative-fitted-model-plots) shows maintained
@@ -27,8 +28,8 @@ change predictions or imply a positive or negative physical effect.
 ### Predictor directions { #predictor-directions }
 
 Columns of `predictor_directions` are orthonormal predictor directions $\mathbf{P}$ in the regression
-factorization. They are not X loadings, which instead describe score reconstruction and are returned
-by `latent_structure()`.
+factorization. They are not X reconstruction loadings, which instead describe predictor
+reconstruction from scores and are returned by `latent_structure()`.
 
 ### Dilation { #dilation }
 
@@ -70,7 +71,7 @@ it does not establish groups, confidence regions, or outliers.
 
 ### X loadings { #x-loadings }
 
-Columns of `x_loadings` describe predictor participation in score reconstruction. They are not
+Columns of `x_loadings` describe predictor reconstruction from scores. They are not
 regression coefficients or Π-PLS predictor directions, and component signs may reverse without
 changing the model.
 
@@ -81,7 +82,8 @@ scaling, they refer to the standardized fitted representation rather than origin
 
 ### Regression coefficients { #regression-coefficients }
 
-Rows of `coefficients` map predictors to responses in original units. Raw magnitudes are not directly
+Rows of `coefficients` contain the original-unit regression coefficients for each response, in
+the estimator’s response-by-predictor orientation. Raw magnitudes are not directly
 comparable across variables with different units, and correlated predictors may share coefficient
 weight.
 
@@ -97,8 +99,9 @@ weight.
 
 ## Biplot coordinates { #score-loading-biplot }
 
-`biplot_coordinates()` balances two score and X-loading columns while preserving their rank-two
-reconstruction. For component $k$,
+`biplot_coordinates()` balances two score and X-loading columns while preserving their two-component
+reconstruction. Supply exactly two distinct zero-based component indices, each with nonzero
+score and X-loading norms. For component $k$,
 
 \begin{equation}
 a_k=\sqrt{\frac{\lVert p_k\rVert_2}{\lVert t_k\rVert_2}},\qquad
@@ -134,14 +137,14 @@ axis limits and equal scaling. Name the display according to the provenance of t
 
 | Display title | Output axis (before any standardization qualifier) | `prediction_kind` |
 | --- | --- | --- |
-| Observed versus fitted responses | Fitted response | `"fitted values"` |
-| Observed versus CV-predicted responses | CV-predicted response | `"fixed-parameter OOF predictions"` or `"selection-conditioned OOF predictions"` |
-| Observed versus nested CV-predicted responses | Nested CV-predicted response | `"nested OOF predictions"` |
-| Observed versus predicted responses (independent test) | Predicted response | `"external test predictions"` |
+| Observed versus fitted responses | Fitted response | `"fitted"` |
+| Observed versus CV-predicted responses | CV-predicted response | `"fixed_oof"` or `"selection_conditioned_oof"` |
+| Observed versus nested CV-predicted responses | Nested CV-predicted response | `"nested_oof"` |
+| Observed versus predicted responses (independent test) | Predicted response | `"external"` |
 
 OOF (out-of-fold) is a technical term covering both ordinary and nested CV predictions; it does
-not imply selection independence. The API provenance strings remain unchanged. Nested CV only
-assesses selection steps repeated within outer training partitions.
+not imply selection independence. The API provenance identifiers are distinct from display labels.
+Nested CV only assesses selection steps repeated within outer training partitions.
 
 ### Residuals versus model outputs { #residuals-versus-predicted }
 

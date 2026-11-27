@@ -17,7 +17,7 @@ def _prediction_diagnostics() -> PredictionDiagnostics:
     return PredictionDiagnostics(
         observed=np.array([[1.0], [3.0], [5.0]], dtype=np.float32),
         predicted=np.array([[0.0], [4.0], [5.0]], dtype=np.float32),
-        prediction_kind="external test predictions",
+        prediction_kind="external",
     )
 
 

@@ -14,13 +14,14 @@ X, Y = data.X, data.Y
 # --8<-- [end:load-pulp-data]
 
 # --8<-- [start:fit-selected-pulp-model]
+# The default EPV policy resolves predictor rank within each fit.
 search = PiPLSSearchCV().fit(X, Y)
 model = search.best_estimator_
 
 diagnostics = prediction_diagnostics(
     Y,
     model.predict(X),
-    prediction_kind="fitted values",
+    prediction_kind="fitted",
 )
 observed = diagnostics.observed_standardized.ravel()
 fitted = diagnostics.predicted_standardized.ravel()

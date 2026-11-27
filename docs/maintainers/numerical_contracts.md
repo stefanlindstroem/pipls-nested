@@ -17,8 +17,8 @@
 ## Private response-subspace factorization
 
 The fixed numerical core now supports two exact response-subspace constructions under Decision
-0155. The public estimator does not expose the selector until Step 3; its current call path therefore
-continues to use the default cross-covariance construction.
+0155. The public estimator exposes both through `response_subspace`, defaulting to
+`"cross_covariance"`.
 
 For `response_subspace="cross_covariance"`, the core forms `Z.T @ Y` and obtains the response basis
 from its exact thin NumPy SVD. This is the peer-reviewed companion-publication construction and the
@@ -31,24 +31,22 @@ thin NumPy SVD of that projected response matrix. The implementation does not fo
 tolerance. This least-squares/RRR-inspired construction is a software extension and is not part of
 the peer-reviewed companion publication.
 
-`svd_solver` governs only the predictor decomposition used to construct $\mathbf{\Pi}$. Selecting
-`svd_solver="randomized"` may therefore randomize the predictor basis, but it does not replace QR or
-either response-side SVD with randomized routines. The retained predictor-rank verification remains
-the single rank-feasibility contract for `Z`; the response-subspace helpers do not add a second rank
-threshold.
+The full thin predictor SVD supplies the complete numerical rank. Predictor-rank verification
+remains the single rank-feasibility contract for `Z`; the response-subspace helpers do not add a
+second rank threshold.
 
 Under Decision 0168, exact predictor decomposition from feasibility preflight may be reused by
 bare regression candidates on the same training partition. The verified numerical rank and its
 full-spectrum tolerance are preserved; the basis is sliced at the candidate's realized rank.
 The response basis, regression map and final coupling are still constructed independently for
-each candidate. Randomized decompositions, pipelines and estimator subclasses retain ordinary
+each candidate. Pipelines and estimator subclasses retain ordinary
 fitting. Reuse is bounded, temporary and never shared across partitions or independent search fits.
 
 ## Estimator preprocessing and finite behavior
 
 Every regression fit learns predictor and response means from its own training observations. Both blocks
-are always centered. `scale` supplies the backward-compatible scaling default for both blocks;
-non-`None` `scale_x` and `scale_y` values override predictor and response scaling independently.
+are always centered. `scale_x` and `scale_y` independently control scaling for each block.
+In regression preprocessing, `X_cs` and `y_cs` denote the centered, optionally scaled blocks.
 Enabled scaling uses safe sample standard deviations with `ddof=1`; disabled scaling stores a unit
 scale vector for that block. Search candidates learn these quantities independently inside each
 training fold, and `fit_selected()` learns them again from the supplied full training data.
@@ -62,8 +60,13 @@ exception. Range-safe fallbacks are allowed only where ordinary finite calculati
 nonconstant column underflows to zero scale. Public fixed fitting rejects magnitudes that would
 make the core predictor-response product unrepresentable.
 
-`copy=False` may reuse independent writable arrays, but read-only inputs and overlapping predictor
-and response storage must be copied when needed for correctness.
+Exactly constant columns are centered using their common stored float64 value, yielding exact
+zeros before scaling or numerical-rank verification. Regression and training-response scoring
+use unit scales for these columns. Prediction diagnostics continue to reject constant observed
+responses (Decision 0094). No tolerance-based constant classification is introduced.
+
+`copy=False` may reuse independent writable float64 arrays, but dtype conversion, read-only
+inputs and overlapping predictor and response storage must be copied when needed for correctness.
 
 ## Search feasibility and candidate evaluation
 
@@ -80,8 +83,8 @@ the hard predictor-rank ceiling is
 min(p_min, n_train_min - 1, r_num_min)
 ```
 
-An explicit positive integer `max_predictor_rank` adds a user restriction by taking the minimum with
-that hard ceiling. `max_predictor_rank=None` adds no statistical or heuristic cap.
+An explicit positive integer `max_rank` adds a user restriction by taking the minimum with
+that hard ceiling. `max_rank=None` adds no statistical or heuristic cap.
 
 `CVRank()` uses the complete feasible integer domain. Its default exhaustive coverage evaluates
 every admissible pair; adaptive coverage may evaluate a deterministic subset. `FixedRank` prescribes
@@ -146,11 +149,11 @@ Path CV-MSE statistics give every materialized validation split equal weight, in
 and unequal validation-set lengths:
 
 ```text
-cv_mse_mean = np.mean(split_cv_mse)
-cv_mse_std  = np.std(split_cv_mse, ddof=0)
+mean_cv_mse = np.mean(split_cv_mse)
+std_cv_mse  = np.std(split_cv_mse, ddof=0)
 ```
 
-A one-split path therefore has `cv_mse_std == 0`. `cv_mse_std` is descriptive population SD across
+A one-split path therefore has `std_cv_mse == 0`. `std_cv_mse` is descriptive population SD across
 splits; no standard error is derived or exposed.
 
 ## Selection tolerances
@@ -170,7 +173,7 @@ T_abs = M_min + delta_abs
 T     = min(T_rel, T_abs)
 ```
 
-The selected row is the smallest stored component count with `cv_mse_mean <= T`. Both caps must
+The selected row is the smallest stored component count with `mean_cv_mse <= T`. Both caps must
 hold, exact boundary equality is eligible, and a zero minimum keeps the relative cap at zero.
 
 `relative_tolerance=None` resolves to `sqrt(np.finfo(np.float64).eps)`. Relative tolerance must be
@@ -187,7 +190,7 @@ exactly reproducible for full-data-refit compatibility validation.
 ## OOF reporting
 
 Native `cross_validate()` clones the estimator per split;
-`PiPLSOOFReport.from_cv_results()` extracts evidence without refitting. Predictive searches repeat
+`OOFReport.from_cv_results()` extracts evidence without refitting. Predictive searches repeat
 selection within each training partition; regression configurations do not. Passing the selected
 model and `cv=search.cv_splits_` explicitly reuses the original splits. Fit-local EPV is resolved
 again in each fit. See [OOF diagnostics](../oof_diagnostics.md) for the canonical report and metric

@@ -5,7 +5,7 @@ from __future__ import annotations
 import math
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass
-from typing import Any, cast
+from typing import cast
 
 import numpy as np
 from numpy.typing import ArrayLike, NDArray
@@ -13,8 +13,8 @@ from sklearn.metrics import r2_score
 from sklearn.model_selection import check_cv
 
 from ._result_validation import (
-    _as_index_array,
-    _validate_group_labels,
+    _encode_group_labels,
+    _normalize_cv_indices,
     _validate_partition_separation,
 )
 
@@ -23,8 +23,8 @@ IntArray = NDArray[np.intp]
 BoolArray = NDArray[np.bool_]
 CVSplit = tuple[IntArray, IntArray]
 
-_NUMERICAL_TIE_RTOL = 1e-12
-_NUMERICAL_TIE_ATOL = 1e-15
+_TIE_RTOL = 1e-12
+_TIE_ATOL = 1e-15
 _ADAPTIVE_INITIAL_POINTS = 7
 _ADAPTIVE_EXHAUSTIVE_THRESHOLD = 5
 
@@ -44,8 +44,6 @@ class _PredictorRankScoreSelection:
     reference_rank: int
     reference_score: float
     selected_rank: int
-    selected_score: float
-    score_threshold: float
 
 
 def _hard_predictor_rank_limit(
@@ -76,7 +74,7 @@ def _epv_predictor_rank(
     *,
     n_features: int,
     n_samples: int,
-    samples_per_predictor_rank: float,
+    samples_per_rank: float,
 ) -> int:
     r"""Return the nominal events-per-variable-inspired predictor rank.
 
@@ -90,11 +88,11 @@ def _epv_predictor_rank(
     \end{equation}
 
     where ``p`` is ``n_features``, ``n`` is ``n_samples``, and ``c`` is
-    ``samples_per_predictor_rank``. Fold-dimensional and numerical-rank
+    ``samples_per_rank``. Fold-dimensional and numerical-rank
     feasibility are intentionally not part of this helper.
     """
 
-    samples_per_rank = float(samples_per_predictor_rank)
+    samples_per_rank = float(samples_per_rank)
     if samples_per_rank <= n_samples / n_features:
         return n_features
     rule_limit = math.ceil(n_samples / samples_per_rank)
@@ -122,7 +120,7 @@ def _materialize_cv_splits(
             f"got {X_array.shape[0]} and {y_array.shape[0]}."
         )
 
-    group_array = _validate_group_labels(groups, n_samples=X_array.shape[0])
+    group_array = _encode_group_labels(groups, n_samples=X_array.shape[0])
 
     splitter = check_cv(cv=cv, y=y, classifier=False)
     raw_splits = cast(
@@ -132,12 +130,12 @@ def _materialize_cv_splits(
     splits: list[CVSplit] = []
     n_samples = int(X_array.shape[0])
     for split_index, (train, validation) in enumerate(raw_splits):
-        train_index = _as_index_array(
+        train_index = _normalize_cv_indices(
             train,
             name=f"training indices for split {split_index}",
             n_samples=n_samples,
         )
-        validation_index = _as_index_array(
+        validation_index = _normalize_cv_indices(
             validation,
             name=f"validation indices for split {split_index}",
             n_samples=n_samples,
@@ -388,8 +386,8 @@ def _tied_score_mask(
     scores: ArrayLike,
     reference: float,
     *,
-    rtol: float = _NUMERICAL_TIE_RTOL,
-    atol: float = _NUMERICAL_TIE_ATOL,
+    rtol: float = _TIE_RTOL,
+    atol: float = _TIE_ATOL,
 ) -> BoolArray:
     """Return scores numerically tied with one finite reference."""
 
@@ -429,7 +427,7 @@ def _tolerant_score_mask(
     relative_tolerance: float,
     absolute_tolerance: float,
 ) -> BoolArray:
-    """Return scores satisfying both substantive caps around one reference."""
+    """Identify scores within both tolerances of the reference."""
 
     score_array = np.asarray(scores, dtype=np.float64)
     threshold = _score_tolerance_threshold(
@@ -467,28 +465,20 @@ def _select_tolerant_predictor_rank(
         absolute_tolerance=absolute_tolerance,
     )
     selected_rank = int(np.min(ranks[selected_mask]))
-    selected_index = int(np.flatnonzero(ranks == selected_rank)[0])
-    threshold = _score_tolerance_threshold(
-        reference_score,
-        relative_tolerance=relative_tolerance,
-        absolute_tolerance=absolute_tolerance,
-    )
     return _PredictorRankScoreSelection(
         reference_rank=reference_rank,
         reference_score=reference_score,
         selected_rank=selected_rank,
-        selected_score=float(scores[selected_index]),
-        score_threshold=threshold,
     )
 
 
 def _rank_test_scores(
     mean_scores: ArrayLike,
     *,
-    rtol: float = _NUMERICAL_TIE_RTOL,
-    atol: float = _NUMERICAL_TIE_ATOL,
+    rtol: float = _TIE_RTOL,
+    atol: float = _TIE_ATOL,
 ) -> IntArray:
-    """Return minimum ranks using reference-anchored tolerant score groups."""
+    """Rank scores, assigning the minimum rank to each reference-anchored tie group."""
 
     scores = np.asarray(mean_scores, dtype=np.float64)
     order = np.argsort(-scores, kind="mergesort")
@@ -510,13 +500,16 @@ def _rank_test_scores(
     return ranks
 
 
-def _as_positive_float(value: Any, *, name: str) -> float:
+def _as_positive_float(value: object, *, name: str) -> float:
     if isinstance(value, (bool, np.bool_)) or not isinstance(
         value,
         (int, float, np.integer, np.floating),
     ):
         raise ValueError(f"{name} must be a positive finite number; got {value!r}.")
-    numeric_value = float(value)
+    try:
+        numeric_value = float(value)
+    except OverflowError as exc:
+        raise ValueError(f"{name} must be a positive finite number.") from exc
     if not np.isfinite(numeric_value) or numeric_value <= 0.0:
         raise ValueError(f"{name} must be a positive finite number; got {value!r}.")
     return numeric_value

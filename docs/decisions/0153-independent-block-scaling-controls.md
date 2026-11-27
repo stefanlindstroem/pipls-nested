@@ -14,8 +14,8 @@ couples two statistically distinct choices.
 A supported scikit-learn pipeline may learn predictor preprocessing before the terminal
 `PiPLSRegression`. In particular, future block-aware predictor scaling must be fitted inside each
 training fold. Applying Pi-PLS's ordinary columnwise predictor standardization after such a transform
-can replace the relative scales learned by the upstream transformer. Setting `scale=False` avoids
-that problem but also disables response standardization, even when response scaling should remain
+can replace the relative scales learned by the upstream transformer. Under the original API, `scale=False` avoided
+that problem but also disabled response standardization, even when response scaling should remain
 part of the Pi-PLS model.
 
 The downstream Pi-PLS implementation already stores and applies `x_scale_` and `y_scale_`
@@ -24,18 +24,14 @@ vectors are learned.
 
 ## Decision
 
-- Keep `scale: bool = True` as a backward-compatible default policy for both predictor and response
-  scaling.
-- Add `scale_x: bool | None = None` and `scale_y: bool | None = None` to `PiPLSRegression`.
-- Resolve effective predictor scaling as `scale` when `scale_x is None`, otherwise use `scale_x`.
-  Resolve response scaling analogously from `scale_y`.
+- Use `scale_x: bool = True` and `scale_y: bool = True` as independent scaling controls in
+  `PiPLSRegression`. Remove the legacy `scale` parameter and the override semantics.
 - Continue centering both predictors and responses for every fit, regardless of scaling policy.
 - When scaling is enabled for a block, learn safe sample-standard-deviation scales with the existing
   `ddof=1` convention. When disabled, store a unit scale vector for that block.
 - Preserve the existing coefficient, intercept, transform, inverse-transform, and prediction
   algebra, which already maps predictor and response scales independently.
-- Validate `scale_x` and `scale_y` as Python or NumPy booleans or `None`. Keep `scale` itself boolean
-  so existing invalid-value behavior remains stable.
+- Validate `scale_x` and `scale_y` as Python or NumPy booleans.
 - Preserve fold-local ownership. A predictor transformer in a supported pipeline is cloned and fitted
   inside each training fold; `scale_x=False` can then prevent the terminal Pi-PLS fit from applying
   another predictor standardization while `scale_y=True` retains response standardization.
@@ -46,8 +42,8 @@ vectors are learned.
 
 ## Consequences
 
-- Existing calls that use only `scale=True` or `scale=False` retain their previous numerical
-  behavior.
+- Default numerical behavior is unchanged. To disable scaling for both blocks, use
+  `scale_x=False, scale_y=False`. No legacy compatibility parameter is retained.
 - Predictor and response standardization can now be selected independently.
 - Predictor block-scaling transformers can compose with `PiPLSSearchCV` through the already-supported
   pipeline boundary without forcing response scaling off.

@@ -9,7 +9,7 @@ from numpy.typing import NDArray
 from sklearn.model_selection import KFold, cross_validate
 
 from pipls import PiPLSSearchCV
-from pipls.component_path import PiPLSComponentPath, PiPLSSelection
+from pipls.component_path import ComponentPath, Selection
 from pipls.datasets import load_sugarcane
 from pipls.inspection import (
     LatentStructure,
@@ -21,7 +21,7 @@ from pipls.inspection import (
 )
 from pipls.metrics import neg_response_standardized_mse
 from pipls.selection import EPVRank
-from pipls.validation import PiPLSOOFReport
+from pipls.validation import OOFReport
 
 ANALYSIS_DIR = Path(__file__).resolve().parent / "results" / "sugarcane_post_analysis"
 CV = KFold(n_splits=5, shuffle=True, random_state=0)
@@ -34,14 +34,11 @@ def main() -> None:
     wavelengths = np.asarray(data.feature_names, dtype=np.float64)
     response_names = list(data.target_names)
 
-    # Use the more permissive EPV choice c=5 to regularize the spectral
-    # predictor subspace while retaining sufficient rank for this dataset.
-    # Predictor rank is resolved in each fit independently of the component-count choice.
+    # Resolve predictor rank per fit using EPV with five samples per rank.
     search = PiPLSSearchCV(
         rank_selection=EPVRank(samples_per_rank=5.0),
         cv=CV,
-    )
-    search.fit(X, Y)
+    ).fit(X, Y)
     path = search.component_path_
     selection = search.selection_
 
@@ -52,20 +49,19 @@ def main() -> None:
         scoring=neg_response_standardized_mse,
         return_estimator=True, return_indices=True, error_score="raise",
     )
-    conditional = PiPLSOOFReport.from_cv_results(results, X, Y)
+    conditional = OOFReport.from_cv_results(results, X, Y)
     del results
-    oof_predictions = conditional.oof_predictions
     diagnostics = prediction_diagnostics(
         Y,
-        oof_predictions,
-        prediction_kind="selection-conditioned OOF predictions",
+        conditional.oof_predictions,
+        prediction_kind="selection_conditioned_oof",
     )
 
-    # Calculate fitted-model inspection results.
+    # Inspect the fitted model.
     factors = pipls_display_factors(model.decomposition_)
     structure = latent_structure(model)
 
-    # Render the final reports from completed public result objects.
+    # Render the results.
     _plot_component_path(
         path,
         selection,
@@ -75,7 +71,6 @@ def main() -> None:
         factors,
         wavelengths,
         response_names,
-        selected_n_components=selection.n_components,
         selected_predictor_rank=model.predictor_rank_,
         output_path=ANALYSIS_DIR / "pipls_factors.pdf",
     )
@@ -111,12 +106,12 @@ def main() -> None:
     print(f"Wrote PDF figures to {ANALYSIS_DIR}")
 
 
-# Rendering helpers follow the modeling workflow.
+# Rendering helpers.
 
 
 def _plot_component_path(
-    path: PiPLSComponentPath,
-    selection: PiPLSSelection,
+    path: ComponentPath,
+    selection: Selection,
     output_path: Path,
 ) -> None:
     figure, axis = plt.subplots(
@@ -125,14 +120,14 @@ def _plot_component_path(
     )
     axis.errorbar(
         path.n_components,
-        path.cv_mse_mean,
-        yerr=path.cv_mse_std,
+        path.mean_cv_mse,
+        yerr=path.std_cv_mse,
         fmt="o-",
         capsize=4,
     )
     axis.scatter(
         [selection.n_components],
-        [selection.cv_mse_mean],
+        [selection.mean_cv_mse],
         marker="D",
         color="tab:orange",
         s=70,
@@ -143,7 +138,7 @@ def _plot_component_path(
     axis.set_ylabel("Standardized CV-MSE (±1 SD)")
     axis.set_title(r"Sugarcane $\Pi$-PLS component path")
     axis.set_xticks(path.n_components)
-    upper = float(np.max(path.cv_mse_mean + path.cv_mse_std))
+    upper = float(np.max(path.mean_cv_mse + path.std_cv_mse))
     axis.set_ylim(0.0, max(1.0, 1.05 * upper))
     axis.grid(axis="y", alpha=0.25)
     axis.legend()
@@ -151,13 +146,11 @@ def _plot_component_path(
     plt.close(figure)
 
 
-
 def _plot_pipls_factors(
     factors: PiPLSDisplayFactors,
     wavelengths: NDArray[np.float64],
     response_names: list[str],
     *,
-    selected_n_components: int,
     selected_predictor_rank: int,
     output_path: Path,
 ) -> None:
@@ -167,13 +160,12 @@ def _plot_pipls_factors(
         figsize=(12.0, 9.0),
         layout="constrained",
     )
-    components = tuple(range(factors.n_components))
-    component_labels = [f"Component {component + 1}" for component in components]
-    for component, label in zip(components, component_labels, strict=True):
+    n_components = factors.n_components
+    for component in range(n_components):
         axes[0, 0].plot(
             wavelengths,
             factors.predictor_directions[:, component],
-            label=label,
+            label=f"Component {component + 1}",
         )
     axes[0, 0].axhline(0.0, linewidth=0.8, linestyle="--", color="0.45")
     axes[0, 0].set_xlim(float(wavelengths[0]), float(wavelengths[-1]))
@@ -181,28 +173,28 @@ def _plot_pipls_factors(
     axes[0, 0].set_ylabel(r"Predictor direction $P_{:k}$")
     axes[0, 0].legend()
 
-    dilation_positions = np.arange(factors.n_components)
+    dilation_positions = np.arange(n_components)
     axes[0, 1].bar(dilation_positions, factors.dilation)
     axes[0, 1].set_xticks(dilation_positions)
-    axes[0, 1].set_xticklabels(np.arange(1, factors.n_components + 1))
+    axes[0, 1].set_xticklabels(np.arange(1, n_components + 1))
     axes[0, 1].set_xlabel("Component")
     axes[0, 1].set_ylabel(r"Dilation $D_k$")
 
     response_positions = np.arange(len(response_names))
-    response_width = 0.8 / factors.n_components
-    for component, label in zip(components, component_labels, strict=True):
-        offset = (component - (factors.n_components - 1) / 2.0) * response_width
+    response_width = 0.8 / n_components
+    for component in range(n_components):
+        offset = (component - (n_components - 1) / 2.0) * response_width
         axes[1, 0].bar(
             response_positions + offset,
             factors.response_directions[:, component],
             width=response_width,
-            label=label,
+            label=f"Component {component + 1}",
         )
         axes[1, 1].bar(
             response_positions + offset,
             factors.weighted_response_directions[:, component],
             width=response_width,
-            label=label,
+            label=f"Component {component + 1}",
         )
     for axis, ylabel in (
         (axes[1, 0], r"Response direction $Q_{:k}$"),
@@ -216,7 +208,7 @@ def _plot_pipls_factors(
         axis.legend()
     figure.suptitle(
         r"Sugarcane $\Pi$-PLS factors "
-        f"({selected_n_components} components, predictor rank {selected_predictor_rank})"
+        f"({n_components} components, predictor rank {selected_predictor_rank})"
     )
     figure.savefig(output_path)
     plt.close(figure)
@@ -274,7 +266,9 @@ def _plot_prediction_diagnostics(
     axes[0].set_ylim(identity_limits)
     axes[0].set_aspect("equal", adjustable="box")
     axes[0].set_xlabel("Observed response (standardized)")
-    cv_label = "Nested CV" if diagnostics.prediction_kind == "nested OOF predictions" else "CV"
+    nested = diagnostics.prediction_kind == "nested_oof"
+    cv_label = "Nested CV" if nested else "CV"
+    prediction_label = "Nested CV" if nested else "selection-conditioned CV"
     axes[0].set_ylabel(f"{cv_label}-predicted response (standardized)")
 
     axes[1].axhline(0.0, linewidth=1.0, linestyle="--", color="0.35")
@@ -292,7 +286,7 @@ def _plot_prediction_diagnostics(
     axes[0].legend()
     axes[1].legend()
     figure.suptitle(
-        rf"Sugarcane $\Pi$-PLS prediction diagnostics — {cv_label} predictions"
+        rf"Sugarcane $\Pi$-PLS prediction diagnostics — {prediction_label}"
     )
     figure.savefig(output_path)
     plt.close(figure)
@@ -311,27 +305,36 @@ def _plot_latent_structure(
         layout="constrained",
         gridspec_kw={"width_ratios": (1.0, 1.6, 1.0)},
     )
-    axes[0].scatter(structure.x_scores[:, 0], structure.x_scores[:, 1], alpha=0.75)
+    n_components = min(2, structure.n_components)
+    if n_components == 2:
+        axes[0].scatter(structure.x_scores[:, 0], structure.x_scores[:, 1], alpha=0.75)
+        axes[0].axvline(0.0, linewidth=0.8, linestyle="--", color="0.45")
+        axes[0].set_xlabel("X score component 1")
+        axes[0].set_ylabel("X score component 2")
+    else:
+        axes[0].scatter(
+            np.arange(structure.x_scores.shape[0]), structure.x_scores[:, 0], alpha=0.75,
+        )
+        axes[0].set_xlabel("Observation")
+        axes[0].set_ylabel("X score component 1")
     axes[0].axhline(0.0, linewidth=0.8, linestyle="--", color="0.45")
-    axes[0].axvline(0.0, linewidth=0.8, linestyle="--", color="0.45")
-    axes[0].set_xlabel("X score component 1")
-    axes[0].set_ylabel("X score component 2")
 
-    for component in (0, 1):
+    for component in range(n_components):
         axes[1].plot(
             wavelengths,
             structure.x_loadings[:, component],
             label=f"Component {component + 1}",
         )
     axes[1].axhline(0.0, linewidth=0.8, linestyle="--", color="0.45")
+    axes[1].set_xlim(float(wavelengths[0]), float(wavelengths[-1]))
     axes[1].set_xlabel("Wavelength (nm)")
     axes[1].set_ylabel("X loading")
     axes[1].legend()
 
     response_positions = np.arange(len(response_names))
-    component_width = 0.8 / 2
-    for component in (0, 1):
-        offset = (component - 0.5) * component_width
+    component_width = 0.8 / n_components
+    for component in range(n_components):
+        offset = (component - (n_components - 1) / 2) * component_width
         axes[2].bar(
             response_positions + offset,
             structure.y_loadings[:, component],
@@ -362,6 +365,7 @@ def _plot_coefficients(
     for response, name in enumerate(response_names):
         axis.plot(wavelengths, structure.coefficients[response], label=name)
     axis.axhline(0.0, linewidth=0.8, linestyle="--", color="0.45")
+    axis.set_xlim(float(wavelengths[0]), float(wavelengths[-1]))
     axis.set_xlabel("Wavelength (nm)")
     axis.set_ylabel("Regression coefficient")
     axis.legend(title="Response")

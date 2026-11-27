@@ -31,14 +31,14 @@ datasets and their provenance, see the [dataset guide](datasets.md).
    residual illustrations. The executable showcase renders only its representative figures.
 
 5. **`05_sugarcane_real_data.py` — regularize a spectral predictor subspace explicitly.** Resolve
-   $r_\pi$ with fit-local EPV, select the component count automatically, inspect non-nested CV diagnostics,
+   $r_\Pi$ with fit-local EPV, select the component count automatically, inspect non-nested CV diagnostics,
    and interpret the retained wavelength directions on
    [Sugarcane](datasets.md#sugarcane-spectral-integration). See the
    [EPV policy](path_selection.md#epv-policy) and the distinct roles of
-   [$r_\pi$ and $h$](theory.md#interpretation-of-the-ranks).
+   [$r_\Pi$ and $h$](theory.md#interpretation-of-the-ranks).
 
 6. **`06_tobacco_real_data.py` — regularize spectral rank from validation evidence.** Optimize
-   $r_\pi$, but use a 20% relative tolerance to prefer a smaller retained predictor subspace when
+   $r_\Pi$, but use a 20% relative tolerance to prefer a smaller retained predictor subspace when
    its CV performance remains close to the conditional optimum. Apply component-count parsimony in
    a separate tolerance stage, inspect non-nested CV diagnostics, and interpret the final fit on
    [Tobacco](datasets.md#tobacco-spectral-integration). See
@@ -60,8 +60,10 @@ extension.
 
 Pulp showcases exhaustive development search, manual component selection and repeated nested
 assessment at the prescribed count. Sugarcane and Tobacco use single shuffled five-fold
-partitions for inexpensive, selection-conditioned CV diagnostics. All three interpret the final full-data model separately. Dataset
-sources, licenses, and preparation are documented in the [dataset guide](datasets.md).
+partitions for inexpensive, selection-conditioned CV diagnostics, identified in their prediction
+figure titles. Sugarcane uses increasing wavelength and Tobacco decreasing wavenumber throughout
+its spectral plots. All three interpret the final full-data model separately. Dataset sources,
+licenses, and preparation are documented in the [dataset guide](datasets.md).
 
 ## Run the examples
 

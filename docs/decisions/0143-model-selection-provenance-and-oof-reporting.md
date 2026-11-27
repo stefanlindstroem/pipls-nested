@@ -58,20 +58,23 @@ a search operation through `predictor_rank_profile()`.
 
 ### Refitted models retain the exact selection
 
-Every estimator or terminal pipeline returned successfully by `PiPLSSearchCV.fit_selected()` exposes:
+The fitted `PiPLSRegression` returned by `PiPLSSearchCV.fit_selected()` owns the exact immutable
+`Selection` used to configure the full-data fit. For a pipeline, the terminal regression step
+owns the record rather than the outer pipeline:
 
 ```python
-model.selection_
+model.selection_                  # direct regression
+model.steps[-1][1].selection_     # pipeline
 ```
 
-The value is the exact immutable `PiPLSSelection` used to configure the full-data fit. It is
-attached to the returned outer object only after fitting succeeds. A `PiPLSRegression` fitted
-directly has no `selection_` attribute because no search-owned selection occurred.
+Attach the record only after fitting succeeds. A subsequent fit of the regression clears it,
+and cloning does not copy it. This avoids stale selection provenance on a refitted pipeline,
+whose fitted-state lifecycle is not controlled by Pi-PLS.
 
-`fit_selected()` returns only the fitted estimator. It can resolve a rule or component count directly or
-consume an existing exactly compatible `PiPLSSelection`. In the latter case the exact supplied
-immutable object becomes `model.selection_`. The method does not retain a selected fitted model on
-the search object and does not return a wrapper or tuple.
+`fit_selected()` returns only the fitted estimator or pipeline. It consumes an existing exactly
+compatible `Selection` or defaults to the search's automatic selection. The exact supplied
+immutable object is retained on the regression. Manual refitting does not replace the search's
+automatic selection or best estimator, and does not return a wrapper or tuple.
 
 ### Selection results retain policy provenance
 
@@ -163,7 +166,7 @@ search.select()
     inspect one immutable selection without fitting
 
 search.fit_selected(selection=...)
-    fit one full-data model from an existing compatible selection and retain model.selection_
+    fit one full-data model from an existing compatible selection and retain selection_ on the regression
 
 search.fit_selected(rule=... or n_components=...)
     resolve and fit one full-data model directly for compact workflows

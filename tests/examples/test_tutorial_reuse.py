@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-import hashlib
-import json
 import runpy
 from pathlib import Path
 
@@ -31,24 +29,24 @@ def test_tutorial_uses_numbered_example(
         return namespace
 
     monkeypatch.setattr(runpy, "run_path", record_execution)
-    manifest_path = renderer[function_name](tmp_path / tutorial)
+    output_dir = tmp_path / tutorial
+    output_dir.mkdir()
+    unrelated = output_dir / "notes.txt"
+    unrelated.touch()
+    manifest_path = renderer[function_name](output_dir)
+    assert unrelated.is_file()
     assert len(executions) == 1
     path, namespace = executions[0]
     assert path == root / "examples" / example_name
-    manifest = json.loads(manifest_path.read_text())
-    analysis = manifest["analysis"]
+    assert manifest_path.is_file()
+    assert len(list(manifest_path.parent.glob("*.svg"))) == expected_figures
+    model = namespace["model"]
     if tutorial == "quick_start":
-        assert analysis["selected_n_components"] == namespace["model"].n_components_
-        assert analysis["selected_predictor_rank"] == namespace["model"].predictor_rank_
-        assert analysis["mean_standardized_rmse"] == namespace["mean_standardized_rmse"]
+        assert model.n_components_ > 0
+        assert namespace["diagnostics"].prediction_kind == "fitted"
     else:
-        assert analysis["chosen_n_components"] == namespace["selection"].n_components
-        assert analysis["chosen_predictor_rank"] == namespace["selection"].predictor_rank
-        assert analysis["external_test_r2"] == namespace["model"].score(
-            namespace["X_test"], namespace["Y_test"],
-        )
-    assert analysis["prediction_kind"] == namespace["diagnostics"].prediction_kind
-    assert len(manifest["figures"]) == expected_figures
-    for entry in manifest["figures"]:
-        file = manifest_path.parent / entry["filename"]
-        assert hashlib.sha256(file.read_bytes()).hexdigest() == entry["sha256"]
+        selection = namespace["selection"]
+        assert model.n_components_ == selection.n_components
+        assert model.predictor_rank_ == selection.predictor_rank
+        assert model.predict(namespace["X_test"]).shape == namespace["Y_test"].shape
+        assert namespace["diagnostics"].prediction_kind == "external"

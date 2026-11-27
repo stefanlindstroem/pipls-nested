@@ -44,24 +44,22 @@ Changelog = "https://github.com/stefanlindstroem/pipls/blob/main/CHANGELOG.md"
 
 [project.optional-dependencies]
 dev = [
-  "build>=1.2",
+  "build>=1.2,<2",
   "pandas>=2.0",
   "matplotlib>=3.8",
-  "textalloc>=1.2.4,<2",
   "PyYAML>=6",
-  "tomli>=2; python_version < '3.11'",
   "mypy>=1.10",
   "pytest>=8",
   "ruff>=0.6",
 ]
-examples = ["matplotlib>=3.8", "textalloc>=1.2.4,<2"]
+examples = ["matplotlib>=3.8"]
 docs = [
   "build>=1.2,<2",
   "matplotlib>=3.8",
-  "textalloc>=1.2.4,<2",
   "mkdocs>=1.6,<2",
   "mkdocs-material>=9.5,<9.7",
   "mkdocstrings-python>=2,<3",
+  "PyYAML>=6",
 ]
 
 [tool.setuptools.packages.find]

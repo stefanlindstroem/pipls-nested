@@ -10,31 +10,39 @@ Out-of-fold (OOF) describes both ordinary and nested CV predictions. For display
 ```python
 from sklearn.model_selection import cross_validate
 from pipls.metrics import neg_response_standardized_mse
-from pipls.validation import PiPLSOOFReport
+from pipls.validation import OOFReport
 
 results = cross_validate(
     search, X, Y, cv=outer_cv,
     scoring=neg_response_standardized_mse,
     return_estimator=True, return_indices=True, error_score="raise",
 )
-report = PiPLSOOFReport.from_cv_results(results, X, Y, cv=outer_cv)
+report = OOFReport.from_cv_results(results, X, Y, cv=outer_cv)
 ```
 
 The constructor predicts with the returned fitted estimators without fitting again.
-It recomputes canonical metrics independently of native scoring. Supply the original
+It recomputes canonical metrics independently of native scoring. Responses, predictions and
+response scales must be real-valued. Supply the original
 row-aligned data and results from the same execution; the constructor cannot verify
-how external estimators were trained. The optional `cv` supplies repetition metadata
-only, never new splits. Explicit `repetition_ids` take precedence. For grouped CV,
-route groups during native execution and pass `groups=groups` to the constructor to
-check outer and inner separation. Native results temporarily retain all fitted
-estimators; release `results` when no longer needed. The report retains only compact
+how external estimators were trained. For nested results, the fitted regression must retain
+the selection recorded by its search. Independently refitting the selected regression clears
+this record and invalidates nested report construction. The optional `cv` supplies repetition
+metadata only, never new splits. The fold count must match the configured `RepeatedKFold`
+split and repetition counts when membership is inferred. Explicit `repetition_ids`
+take precedence. Native Boolean masks must match the original sample count and are
+normalized to integer indices. For grouped CV, route groups during native execution and pass
+`groups=groups` to the constructor to check outer and inner separation using the same group-label
+requirements as [search fitting](path_selection.md#cross-validation-protocols-and-metadata).
+Native results temporarily retain all fitted estimators; release `results` when no longer needed.
+The report retains only compact
 evidence unless `return_estimator=True` is requested.
 
 ## Selection and split provenance { #selection-and-split-provenance }
 
 For nested assessment, supply the configured search and independent outer CV protocol as above.
-The outer training partition alone determines inner splits, preprocessing, model selection and
-refitting. Learned preprocessing belongs inside the search estimator template. For inexpensive
+The outer training partition alone determines inner splits, search-wide feasibility, preprocessing,
+model selection and refitting. See [Search domain](path_selection.md#search-bounds) for the
+distinction between common feasibility and fold-local estimation. Learned preprocessing belongs inside the search estimator template. For inexpensive
 assessment of a selected configuration, fit the search and pass its selected regression estimator:
 
 ```python
@@ -44,7 +52,7 @@ results = cross_validate(
     scoring=neg_response_standardized_mse,
     return_estimator=True, return_indices=True, error_score="raise",
 )
-report = PiPLSOOFReport.from_cv_results(results, X, Y)
+report = OOFReport.from_cv_results(results, X, Y)
 del results
 ```
 
@@ -54,12 +62,15 @@ row-aligned observations when reusing indices; the report cannot verify their id
 If the configuration was selected on these same data, the resulting CV diagnostics are
 selection-conditioned, not independent post-selection assessment. Ordinary CV is appropriate
 for independently prescribed configurations. Fit-local EPV is recalculated in each fit in all cases.
+Fold evidence records the rank rule used during the actual fit, not any later constructor changes.
 See [Path and selection](path_selection.md) for the selection rules.
 
 ## Ordered out-of-fold predictions { #ordered-out-of-fold-predictions }
 
 The report preserves observation order, averages repeated held-out predictions, and records their
-counts. Uncovered rows have count zero and NaN predictions. `has_complete_oof_coverage` indicates
+counts. Covered predictions must be finite; if ordinary accumulation overflows, the report
+tries summing contributions divided by their coverage counts, raising `ValueError` if the
+averages are still nonfinite. Uncovered rows have count zero and NaN predictions. `has_complete_oof_coverage` indicates
 whether all rows were predicted. `pooled_oof_r2` applies scikit-learn's uniform-average R2 to the
 averaged predictions on covered rows; it is None for fewer than two covered observations.
 
@@ -68,7 +79,11 @@ averaged predictions on covered rows; it is None for fewer than two covered obse
 The averaged predictions are useful for plots using
 [`prediction_diagnostics()`](model_inspection.md#prediction-diagnostics). Label their provenance
 appropriately. Their pooled R2 is not the mean outer-fold R2; averaging repeated predictions can
-reduce error relative to individual fits. Use individual fold scores to assess predictive performance.
+reduce error relative to individual fits. Use individual fold scores to assess predictive performance. The companion paper calls the
+inner model-selection criterion CV-MSE and held-out outer-fold metrics Test-MSE and Test-$R^2$.
+Those outer-fold metrics correspond to individual held-out fits, not metrics computed from
+averaged repeated OOF predictions. Nested assessment does not guarantee unbiased estimation
+for an arbitrary deployment population; interpretation depends on the sampling and CV design.
 If outer CV results are used to choose among modeling policies, they become selection evidence;
 independent assessment then requires further held-out data or another validation level.
 
@@ -92,7 +107,7 @@ with config_context(enable_metadata_routing=True):
         scoring=neg_response_standardized_mse,
         return_estimator=True, return_indices=True, error_score="raise",
     )
-report = PiPLSOOFReport.from_cv_results(results, X, Y, groups=groups)
+report = OOFReport.from_cv_results(results, X, Y, groups=groups)
 ```
 
 With routing disabled, supply `groups=groups` to the outer splitter and
@@ -102,7 +117,7 @@ prevent native execution from fitting an invalid outer split.
 
 ## Result object
 
-Each `PiPLSFoldResult` contains train/validation indices, individual predictions, training response
+Each `FoldResult` contains train/validation indices, individual predictions, training response
 scales, realized ranks, standardized MSE and uniform-average R2 (None for singleton validation).
 For nested fits it also contains the selected configuration and inner indices mapped to original
 row coordinates. The numerical arrays are read-only defensive copies; retained estimators are mutable.
@@ -116,12 +131,13 @@ repetition membership. For explicit splits, pass `repetition_ids` to identify ea
 complete partition. `repetition_mse` gives observation-weighted MSE per repetition and
 `repetition_r2` gives mean fold R2 per repetition (None when any constituent fold is undefined).
 Without known membership these properties return None. CV variability is descriptive, not an
-independent-sample confidence interval.
+independent-sample confidence interval. Summary properties raise `ValueError` if extreme
+finite fold scores yield nonfinite aggregates; they do not attempt arbitrary-range arithmetic.
 
-::: pipls.validation.PiPLSFoldResult
+::: pipls.validation.FoldResult
     options:
       show_signature: false
 
-::: pipls.validation.PiPLSOOFReport
+::: pipls.validation.OOFReport
     options:
       show_signature: false

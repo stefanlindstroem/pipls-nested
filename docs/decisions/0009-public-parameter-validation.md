@@ -23,12 +23,8 @@ materialization, or numerical decomposition.
   Cross-validation splitter objects and explicit split iterables remain supported.
 - `n_jobs` must be `None` or a nonzero Python or NumPy integer. Negative joblib values remain
   valid.
-- `random_state` accepts an integer in the unsigned 32-bit seed interval $[0, 2^{32}-1]$,
-  a NumPy `RandomState`, or `None`, under the current public API. The integer default `0` is
-  reproducible; `None` follows NumPy's global random state.
-- `scale` and `copy` accept only Python or NumPy booleans. `scale_x` and `scale_y` accept Python or
-  NumPy booleans or `None`, where `None` inherits the value of `scale`.
-- Invalid scalar `scoring`, `svd_solver`, and rank-mode values fail with package-level `ValueError`
+- `scale_x`, `scale_y`, and `copy` accept only Python or NumPy booleans (Decision 0153).
+- Invalid scalar `scoring` and rank-mode values fail with package-level `ValueError`
   messages rather than incidental errors from dependencies.
 
 When `samples_per_predictor_rank < 5` is used with `predictor_rank_values="epv"`, one public

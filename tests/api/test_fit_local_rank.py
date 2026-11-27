@@ -21,11 +21,10 @@ def _data() -> tuple[np.ndarray, np.ndarray]:
     return X, Y
 
 
-@pytest.mark.parametrize("solver", ["full", "randomized", "auto"])
 @pytest.mark.parametrize("response_subspace", ["cross_covariance", "least_squares"])
-def test_rules_match_explicit_fixed_rank(solver: str, response_subspace: str) -> None:
+def test_rules_match_explicit_fixed_rank(response_subspace: str) -> None:
     X, Y = _data()
-    common = dict(n_components=3, svd_solver=solver, response_subspace=response_subspace)
+    common = dict(n_components=3, response_subspace=response_subspace)
     reference = PiPLSRegression(rank_selection=FixedRank(10), **common).fit(X, Y)
     for rule in (FixedRank(10), EPVRank(5)):
         model = PiPLSRegression(rank_selection=rule, **common).fit(X, Y)
@@ -56,7 +55,6 @@ def test_epv_uses_numerical_rank_and_user_cap() -> None:
     X = np.column_stack([X[:, 0], X[:, 1], X[:, 0], np.ones(len(X))])
     model = PiPLSRegression(n_components=2, rank_selection=EPVRank(5)).fit(X, Y)
     assert model.predictor_rank_ == 2
-    assert model.max_predictor_rank_ == 4
     assert model.decomposition_.predictor_numerical_rank == 2
     capped = PiPLSRegression(n_components=1, rank_selection=EPVRank(5, 1)).fit(X, Y)
     assert capped.predictor_rank_ == 1
@@ -131,17 +129,15 @@ def test_search_inherits_or_overrides_rank_rule_without_mutating_template() -> N
     assert fixed.fit_selected(X, Y).predictor_rank_ == 2
 
 
-@pytest.mark.parametrize("solver", ["full", "randomized"])
-def test_epv_recalculates_numerical_rank_between_fits(solver: str) -> None:
+def test_epv_recalculates_numerical_rank_between_fits() -> None:
     X, Y = _data()
     X[:28, 2:] = X[:28, :1]
-    model = PiPLSRegression(n_components=2, rank_selection=EPVRank(5), svd_solver=solver)
+    model = PiPLSRegression(n_components=2, rank_selection=EPVRank(5))
     assert model.fit(X, Y).predictor_rank_ == 10
     assert model.fit(X[:28], Y[:28]).predictor_rank_ == 2
-    assert model.decomposition_.predictor_numerical_rank_is_exact == (solver == "full")
     np.testing.assert_allclose(
         model.predict(X[:28]),
-        PiPLSRegression(n_components=2, rank_selection=FixedRank(2), svd_solver=solver)
+        PiPLSRegression(n_components=2, rank_selection=FixedRank(2))
         .fit(X[:28], Y[:28]).predict(X[:28]),
         atol=1e-10,
     )

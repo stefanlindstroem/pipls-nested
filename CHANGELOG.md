@@ -1,5 +1,52 @@
 # Changelog
 
+## Unreleased
+
+- Reject nested OOF report construction when the fitted regression no longer retains the
+  search selection provenance.
+
+- Consolidate latest-compatible dependency checks into the supported-Python CI matrix, qualify
+  examples with their dedicated extra, and limit non-deployment workflows to read-only access.
+
+- Require all maintained documentation figure groups and standalone diagrams during source-
+  distribution qualification, and reject special filesystem entries during archive extraction.
+
+- Restrict cleanup to repository outputs, preserve unrelated renderer files, and protect tracked
+  files during dependency-independent snapshot creation. Existing snapshot archives remain replaceable.
+
+- Align documentation and development build requirements, declare PyYAML for documentation, and
+  keep maintainer records, tests and Git snapshot tooling out of source distributions.
+
+- Remove the `textalloc` dependency from all extras; Pulp biplot labels use Matplotlib directly.
+
+- Reject complex-valued numerical inputs to standardized scoring, inspection and OOF evidence
+  rather than discarding imaginary components during conversion.
+
+- Remove the algebraic ceiling attribute `PiPLSRegression.max_predictor_rank_`.
+  Numerical predictor rank remains available in `decomposition_.predictor_numerical_rank`;
+  the search estimator retains its common feasibility bound `max_predictor_rank_`.
+
+- Store fitted selection provenance on the terminal `PiPLSRegression` rather than on its
+  enclosing pipeline. Refitting the regression clears the previous selection.
+
+- Remove the legacy regression `scale` parameter. Use independent Boolean `scale_x` and
+  `scale_y` controls, both defaulting to `True`. Default numerical behavior is unchanged.
+
+- Shorten public result names to `ComponentPath`, `PredictorRankEvidence`,
+  `PredictorRankProfile`, `Selection`, `FoldResult`, and `OOFReport`, retaining their
+  existing module locations. Estimator and method-specific representation names are unchanged.
+
+- Use aggregation-first component-path and selection statistics: `mean_cv_mse`, `std_cv_mse`,
+  `reference_mean_cv_mse`, and `reference_std_cv_mse`. Rank rules use `max_rank` rather than
+  `max_predictor_rank` (the search estimator retains `max_predictor_rank_`).
+- Use `"cv"` instead of `"optimized"` for CV predictor-rank policy evidence. Prediction-kind
+  identifiers are `"fitted"`, `"fixed_oof"`, `"selection_conditioned_oof"`, `"nested_oof"`, and
+  `"external"`; human-readable figure labels are unchanged.
+
+- Use full thin SVD exclusively. Remove regression `svd_solver` and `random_state` and
+  decomposition `predictor_svd_solver` and `predictor_numerical_rank_is_exact`.
+  Numerical rank and rank tolerance remain available.
+
 ## 0.1.0 - 2026-09-29
 
 Initial public release of `pipls`, the Python implementation of panoramic partial least squares

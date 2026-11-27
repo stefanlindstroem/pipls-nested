@@ -30,7 +30,7 @@ def _count_decompositions(monkeypatch):
 
     def counted(*args, **kwargs):
         result = original(*args, **kwargs)
-        calls.append(result[-1])
+        calls.append(None)
         return result
 
     monkeypatch.setattr(core, "_decompose_predictors", counted)
@@ -60,14 +60,14 @@ def test_exact_reuse_across_all_evaluated_candidates(monkeypatch, response_subsp
     X, Y = _data()
     # Numerical rank is smaller than the algebraic limit, including a constant column.
     X[:, -2] = X[:, 0]
-    X[:, -1] = 1.0
+    X[:, -1] = 0.1
     calls = _count_decompositions(monkeypatch)
     template = PiPLSRegression(
-        n_components=1, response_subspace=response_subspace, svd_solver="full"
+        n_components=1, response_subspace=response_subspace,
     )
     search = PiPLSSearchCV(estimator=template, rank_selection=rank_rule, cv=3, n_jobs=1)
     actual = clone(search).fit(X, Y)
-    assert calls == ["full"] * 5  # three fold preflights, refit preflight, final refit
+    assert len(calls) == 5  # three fold preflights, refit preflight, final refit
     calls.clear()
     monkeypatch.setattr(search_module, "_MAX_RETAINED_BASIS_BYTES", 0)
     expected = clone(search).fit(X, Y)
@@ -94,7 +94,7 @@ def test_reused_candidates_match_independently_fitted_models(response_subspace):
 
     template = PiPLSRegression(
         n_components=1, scale_x=False, scale_y=True, copy=False,
-        response_subspace=response_subspace, svd_solver="full",
+        response_subspace=response_subspace,
     )
     search = PiPLSSearchCV(
         estimator=template, rank_selection=CVRank(candidates=[3, 5]),
@@ -119,7 +119,6 @@ def test_reused_candidates_match_independently_fitted_models(response_subspace):
             a, b = actual.x_rotations_, reference.x_rotations_
             np.testing.assert_allclose(a @ a.T, b @ b.T, rtol=1e-11, atol=1e-12)
             assert actual.decomposition_.rank_tolerance == reference.decomposition_.rank_tolerance
-            assert actual.decomposition_.predictor_svd_solver == "full"
             assert (
                 actual.decomposition_.predictor_numerical_rank
                 == reference.decomposition_.predictor_numerical_rank
@@ -127,25 +126,6 @@ def test_reused_candidates_match_independently_fitted_models(response_subspace):
             np.testing.assert_array_equal(actual.feature_names_in_, reference.feature_names_in_)
     np.testing.assert_array_equal(X_frame.to_numpy(), X_original)
     np.testing.assert_array_equal(Y, Y_original)
-
-
-@pytest.mark.parametrize("solver", ["randomized", "auto"])
-def test_randomized_and_mixed_auto_search_do_not_reuse(monkeypatch, solver):
-    X, Y = _data()
-    if solver == "auto":
-        # Force a mixed auto domain without allocating a million-entry test matrix.
-        monkeypatch.setattr(core, "_AUTO_RANDOMIZED_MIN_DIMENSION", 1)
-        monkeypatch.setattr(core, "_AUTO_RANDOMIZED_MIN_ENTRIES", 1)
-    calls = _count_decompositions(monkeypatch)
-    search = PiPLSSearchCV(
-        estimator=PiPLSRegression(n_components=1, svd_solver=solver),
-        rank_selection=CVRank(candidates=[1, 3]), component_selection=FixedComponents(1),
-        cv=3, refit=False, n_jobs=1,
-    ).fit(X, Y)
-    assert len(calls) == 4 + 3 * len(search.cv_results_["params"])
-    assert "randomized" in calls
-    if solver == "auto":
-        assert "full" in calls
 
 
 class _CountingTransformer(TransformerMixin, BaseEstimator):
@@ -165,7 +145,7 @@ def test_pipeline_preserves_generic_fit_and_native_caching(monkeypatch, tmp_path
     _CountingTransformer.fits = 0
     calls = _count_decompositions(monkeypatch)
     template = make_pipeline(
-        _CountingTransformer(), PiPLSRegression(n_components=1, svd_solver="full"),
+        _CountingTransformer(), PiPLSRegression(n_components=1),
         memory=str(tmp_path) if cached else None,
     )
     search = PiPLSSearchCV(
@@ -190,7 +170,7 @@ def test_subclass_fit_semantics_are_preserved():
     X, Y = _data()
     _CountingRegression.fits = 0
     search = PiPLSSearchCV(
-        estimator=_CountingRegression(n_components=1, svd_solver="full"),
+        estimator=_CountingRegression(n_components=1),
         rank_selection=FixedRank(3), cv=3, refit=False, n_jobs=1,
     ).fit(X, Y)
     assert _CountingRegression.fits == 3 * len(search.cv_results_["params"])
@@ -208,7 +188,7 @@ def test_parallel_results_and_independent_search_fits(monkeypatch):
     X_new = X.copy()
     X_new[:, 0] += np.arange(len(X))
     serial.fit(X_new, Y)
-    assert calls == ["full"] * 4
+    assert len(calls) == 4
     expected = clone(search).fit(X_new, Y)
     _compare_searches(serial, expected)
 
@@ -238,14 +218,3 @@ def test_epv_reuse_preserves_fold_local_numerical_rank_clipping(monkeypatch):
     monkeypatch.setattr(search_module, "_MAX_RETAINED_BASIS_BYTES", 0)
     expected = clone(search).fit(X, Y)
     _compare_searches(actual, expected)
-
-
-def test_auto_can_reuse_if_all_candidates_resolve_to_full(monkeypatch):
-    X, Y = _data()
-    monkeypatch.setattr(core, "_AUTO_RANDOMIZED_MIN_DIMENSION", 1)
-    monkeypatch.setattr(core, "_AUTO_RANDOMIZED_MIN_ENTRIES", 1)
-    calls = _count_decompositions(monkeypatch)
-    PiPLSSearchCV(
-        rank_selection=CVRank(candidates=[3, 4]), cv=3, refit=False, n_jobs=1,
-    ).fit(X, Y)
-    assert calls == ["full"] * 4

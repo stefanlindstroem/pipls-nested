@@ -5,7 +5,6 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
-import shutil
 import sys
 from pathlib import Path
 
@@ -25,11 +24,14 @@ import matplotlib.pyplot as plt  # noqa: E402
 import numpy as np  # noqa: E402
 from _support.pls_family_path_comparison import (  # noqa: E402
     PLSFamilyPathEvaluation,
+    comparison_search_settings,
     evaluate_pls_family_paths,
 )
 from matplotlib.figure import Figure  # noqa: E402
 
+from pipls import PiPLSRegression, PiPLSSearchCV  # noqa: E402
 from pipls.datasets import PiPLSDataset, load_pulp, load_tobacco  # noqa: E402
+from pipls.selection import CVRank  # noqa: E402
 
 DEFAULT_OUTPUT_DIR = REPOSITORY_ROOT / "docs" / "assets" / "generated" / "home"
 CASES = ("pulp", "tobacco")
@@ -69,12 +71,14 @@ def _load_case(case: str) -> PiPLSDataset:
 
 
 def _evaluate_case(case: str, data: PiPLSDataset) -> PLSFamilyPathEvaluation:
-    return evaluate_pls_family_paths(
-        case,
-        data.X,
-        data.Y,
-        response_subspaces=("cross_covariance",),
+    search_method, n_jobs = comparison_search_settings(case)
+    search = PiPLSSearchCV(
+        estimator=PiPLSRegression(n_components=1, response_subspace="cross_covariance"),
+        rank_selection=CVRank(search_method=search_method),
+        refit=False,
+        n_jobs=n_jobs,
     )
+    return evaluate_pls_family_paths(data.X, data.Y, searches={"cross_covariance": search})
 
 
 def _common_y_max(evaluations: dict[str, PLSFamilyPathEvaluation]) -> float:
@@ -84,8 +88,8 @@ def _common_y_max(evaluations: dict[str, PLSFamilyPathEvaluation]) -> float:
         pls_path = evaluation.pls_path
         upper = max(
             upper,
-            float(np.max(pipls_path.cv_mse_mean + pipls_path.cv_mse_std)),
-            float(np.max(pls_path.cv_mse_mean + pls_path.cv_mse_std)),
+            float(np.max(pipls_path.mean_cv_mse + pipls_path.std_cv_mse)),
+            float(np.max(pls_path.mean_cv_mse + pls_path.std_cv_mse)),
         )
     return max(1.0, 1.05 * upper)
 
@@ -103,16 +107,16 @@ def _render_case(
     figure, axis = plt.subplots(figsize=(4.0, 4.0), layout="constrained")
     axis.errorbar(
         pipls_path.n_components,
-        pipls_path.cv_mse_mean,
-        yerr=pipls_path.cv_mse_std,
+        pipls_path.mean_cv_mse,
+        yerr=pipls_path.std_cv_mse,
         fmt="o-",
         capsize=4,
         label=PIPLS_LABEL,
     )
     axis.errorbar(
         pls_path.n_components,
-        pls_path.cv_mse_mean,
-        yerr=pls_path.cv_mse_std,
+        pls_path.mean_cv_mse,
+        yerr=pls_path.std_cv_mse,
         fmt="s:",
         capsize=4,
         label=PLS_LABEL,
@@ -149,16 +153,15 @@ def _case_manifest(
             "search_method": search.rank_selection_.search_method,
             "search_is_exhaustive": bool(search.search_is_exhaustive_),
             "max_predictor_rank": int(search.max_predictor_rank_),
-            "svd_solver": estimator.svd_solver,
             "n_jobs": search.n_jobs,
             "n_splits": int(search.n_splits_),
             "n_components": pipls_path.n_components.tolist(),
             "predictor_rank": pipls_path.predictor_rank.tolist(),
-            "pipls_cv_mse_mean": pipls_path.cv_mse_mean.tolist(),
-            "pipls_cv_mse_std": pipls_path.cv_mse_std.tolist(),
+            "pipls_mean_cv_mse": pipls_path.mean_cv_mse.tolist(),
+            "pipls_std_cv_mse": pipls_path.std_cv_mse.tolist(),
             "pls_algorithm": pls_path.algorithm,
-            "pls_cv_mse_mean": pls_path.cv_mse_mean.tolist(),
-            "pls_cv_mse_std": pls_path.cv_mse_std.tolist(),
+            "pls_mean_cv_mse": pls_path.mean_cv_mse.tolist(),
+            "pls_std_cv_mse": pls_path.std_cv_mse.tolist(),
         },
         "figure": {
             "filename": output_path.name,
@@ -171,9 +174,7 @@ def render_home_pls_comparison_assets(output_dir: Path = DEFAULT_OUTPUT_DIR) -> 
     """Generate the simplified Home PLS figures and return the manifest path."""
 
     output_dir = output_dir.resolve()
-    if output_dir.exists():
-        shutil.rmtree(output_dir)
-    output_dir.mkdir(parents=True)
+    output_dir.mkdir(parents=True, exist_ok=True)
 
     data_by_case = {case: _load_case(case) for case in CASES}
     evaluations = {

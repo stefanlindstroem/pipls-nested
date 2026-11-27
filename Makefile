@@ -1,6 +1,6 @@
 PYTHON ?= python3
 EXAMPLE_SCRIPTS := $(sort $(wildcard examples/[0-9][0-9]_*.py))
-EXAMPLE_ENV := PYTHONPATH=src MPLBACKEND=Agg OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 \
+NUMERICAL_ENV := PYTHONPATH=src MPLBACKEND=Agg OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 \
 	MKL_NUM_THREADS=1 NUMEXPR_NUM_THREADS=1
 
 .DEFAULT_GOAL := help
@@ -26,7 +26,7 @@ decision-check: ## Validate the current decision registry and retirement map.
 ##@ Development
 
 test: ## Run the test suite.
-	PYTHONPATH=src $(PYTHON) -m pytest -q
+	$(NUMERICAL_ENV) $(PYTHON) -m pytest -q
 
 lint: ## Run Ruff lint checks.
 	$(PYTHON) -m ruff check src tests examples tools
@@ -40,15 +40,15 @@ typecheck: ## Run strict mypy checks.
 clean: ## Remove generated files and caches.
 	rm -rf build dist site .mkdocs-pages.yml docs/assets/generated .pytest_cache .mypy_cache .ruff_cache .coverage coverage.xml htmlcov
 	find examples/results -type f ! -name .gitkeep -delete
-	find . -type d -name __pycache__ -prune -exec rm -rf {} +
-	find . -type d -name '*.egg-info' -prune -exec rm -rf {} +
+	find $(wildcard src tests examples tools) -type d -name __pycache__ -prune -exec rm -rf {} +
+	rm -rf __pycache__ src/pipls.egg-info pipls.egg-info
 
 ##@ Documentation and examples
 
 examples: ## Run all numbered examples.
 	@set -e; for example in $(EXAMPLE_SCRIPTS); do \
 		printf '==> %s\n' "$$example"; \
-		$(EXAMPLE_ENV) $(PYTHON) "$$example"; \
+		$(NUMERICAL_ENV) $(PYTHON) "$$example"; \
 	done
 
 docs: docs-figures ## Build the strict documentation site.
@@ -59,10 +59,10 @@ docs-serve: docs-figures ## Preview documentation at http://127.0.0.1:8000/.
 	$(PYTHON) -m mkdocs serve --dev-addr=127.0.0.1:8000
 
 docs-figures: ## Generate documentation figures.
-	$(EXAMPLE_ENV) $(PYTHON) tools/render_quick_start_tutorial.py
-	$(EXAMPLE_ENV) $(PYTHON) tools/render_synthetic_tutorial.py
-	$(EXAMPLE_ENV) $(PYTHON) tools/render_pulp_tutorial.py
-	$(EXAMPLE_ENV) $(PYTHON) tools/render_home_pls_comparison.py
+	$(NUMERICAL_ENV) $(PYTHON) tools/render_quick_start_tutorial.py
+	$(NUMERICAL_ENV) $(PYTHON) tools/render_synthetic_tutorial.py
+	$(NUMERICAL_ENV) $(PYTHON) tools/render_pulp_tutorial.py
+	$(NUMERICAL_ENV) $(PYTHON) tools/render_home_pls_comparison.py
 
 docs-static-figures: ## Regenerate committed standalone documentation figures (requires TeX and pdftocairo).
 	@command -v latexmk >/dev/null 2>&1 || { echo "latexmk is required for docs-static-figures" >&2; exit 1; }

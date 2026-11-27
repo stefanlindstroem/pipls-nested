@@ -100,10 +100,8 @@ Example 03 owns the Matplotlib comparison figures directly. Pulp, Sugarcane, Tob
 synthetic stress case import no comparison helper. Examples 04--06 share only the example-local
 `metric_plotting.py` y-limit contract for response-wise $R^2$ bars; their plot composition remains
 caller-owned. Reusable numerical inspection belongs in `pipls.inspection`; every maintained figure
-is rendered directly from immutable arrays with ordinary Matplotlib. The Pulp biplot uses optional
-`textalloc` only for predictor-label placement: when available, it avoids other predictor labels and
-the predictor-arrow shafts. Without it, the same example remains executable and leaves those labels
-at their original endpoints.
+is rendered directly from immutable arrays with ordinary Matplotlib, including Pulp biplot
+predictor-arrow annotations.
 
 ## Real-data workflow contract
 

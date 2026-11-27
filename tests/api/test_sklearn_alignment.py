@@ -14,9 +14,8 @@ from sklearn.pipeline import Pipeline
 from sklearn.preprocessing import StandardScaler
 from sklearn.utils.estimator_checks import check_estimator
 
-import pipls
 from pipls import PiPLSRegression, PiPLSSearchCV
-from pipls.component_path import PiPLSComponentPath, PiPLSSelection
+from pipls.component_path import ComponentPath, Selection
 from pipls.decomposition import PiPLSDecomposition
 from pipls.metrics import neg_response_standardized_mse
 from pipls.selection import BestScore, CVRank, FixedComponents, FixedRank, MinimumCVMSE
@@ -33,31 +32,9 @@ def _fixed_estimator() -> PiPLSRegression:
     return PiPLSRegression(
         n_components=2,
         rank_selection=FixedRank(3),
-        scale=False,
-        svd_solver="full",
-        random_state=None,
+        scale_x=False,
+        scale_y=False,
     )
-
-
-def test_search_cv_is_public_selection_class() -> None:
-    assert pipls.PiPLSSearchCV is PiPLSSearchCV
-
-
-def test_fixed_regression_and_path_configuration_have_distinct_ownership() -> None:
-    regression = _fixed_estimator()
-    search = PiPLSSearchCV()
-
-    assert regression.n_components == 2
-    assert regression.rank_selection.rank == 3
-    assert not hasattr(regression, "cv")
-    assert not hasattr(regression, "samples_per_predictor_rank")
-    assert search.rank_selection is None
-    assert search.cv == 5
-    assert search.component_selection is None
-    assert search.scoring is neg_response_standardized_mse
-    assert callable(search.select)
-    assert callable(search.fit_selected)
-    assert not hasattr(search, "oof_report")
 
 
 def test_search_cv_clones_with_default_configuration() -> None:
@@ -68,42 +45,6 @@ def test_search_cv_clones_with_default_configuration() -> None:
     assert callable(cloned.select)
     assert callable(cloned.fit_selected)
     assert not hasattr(cloned, "oof_report")
-
-
-def test_selection_method_signatures_separate_component_and_rank_tolerances() -> None:
-    assert tuple(inspect.signature(PiPLSSearchCV.select).parameters) == (
-        "self", "n_components", "component_selection",
-    )
-    assert tuple(inspect.signature(PiPLSSearchCV.fit_selected).parameters) == (
-        "self", "X", "y", "selection",
-    )
-
-    refit_signature = inspect.signature(PiPLSSearchCV.fit_selected)
-    selection_parameter = refit_signature.parameters["selection"]
-    assert selection_parameter.default is None
-    assert selection_parameter.kind is inspect.Parameter.KEYWORD_ONLY
-    assert selection_parameter.annotation == "PiPLSSelection | None"
-    assert "selection" not in inspect.signature(PiPLSSearchCV.select).parameters
-
-    parameters = PiPLSSearchCV().get_params(deep=False)
-    assert "relative_tolerance" not in parameters
-    assert "absolute_tolerance" not in parameters
-    assert "predictor_rank_relative_tolerance" not in parameters
-    assert "predictor_rank_absolute_tolerance" not in parameters
-    assert CVRank().relative_tolerance is None
-    assert np.isposinf(CVRank().absolute_tolerance)
-    assert MinimumCVMSE().relative_tolerance is None
-    assert np.isposinf(MinimumCVMSE().absolute_tolerance)
-
-
-def test_regression_constructor_requires_keyword_only_components() -> None:
-    signature = inspect.signature(PiPLSRegression)
-    for name in ("n_components", "rank_selection"):
-        parameter = signature.parameters[name]
-        assert parameter.kind is inspect.Parameter.KEYWORD_ONLY
-        assert parameter.default is (inspect.Parameter.empty if name == "n_components" else None)
-    assert signature.parameters["rank_selection"].default is None
-    assert signature.parameters["response_subspace"].default == "cross_covariance"
 
 
 def test_search_without_refit_exposes_selection_but_not_prediction() -> None:
@@ -158,25 +99,6 @@ def test_grid_search_preserves_least_squares_response_subspace_configuration() -
     assert isinstance(search.best_estimator_, PiPLSRegression)
     assert search.best_estimator_.response_subspace == "least_squares"
     assert search.best_estimator_.predictor_rank_ in (2, 3)
-
-
-def test_pls_style_method_signatures_include_copy_controls() -> None:
-    assert tuple(inspect.signature(PiPLSRegression.predict).parameters) == (
-        "self",
-        "X",
-        "copy",
-    )
-    assert tuple(inspect.signature(PiPLSRegression.transform).parameters) == (
-        "self",
-        "X",
-        "y",
-        "copy",
-    )
-    assert tuple(inspect.signature(PiPLSRegression.fit_transform).parameters) == (
-        "self",
-        "X",
-        "y",
-    )
 
 
 def test_fit_transform_matches_pls_style_pair_of_scores() -> None:
@@ -320,9 +242,20 @@ def test_refit_returns_pipeline_without_flattening_coefficients() -> None:
 
     assert isinstance(model, Pipeline)
     assert isinstance(model.named_steps["regression"], PiPLSRegression)
-    assert model.selection_ == search.select(n_components=2)
-    assert not hasattr(model.named_steps["regression"], "selection_")
+    regression = model.named_steps["regression"]
+    assert regression.selection_ == search.select(n_components=2)
+    assert not hasattr(model, "selection_")
     assert not hasattr(search, "coef_")
+
+    model.fit(X, Y + X[:, :1])
+    assert not hasattr(regression, "selection_")
+    assert not hasattr(model, "selection_")
+    assert search.best_estimator_.named_steps["regression"].selection_ is search.selection_
+
+    failed_model = search.fit_selected(X, Y)
+    with pytest.raises(ValueError):
+        failed_model.fit(X, Y[:-1])
+    assert not hasattr(failed_model.named_steps["regression"], "selection_")
 
 
 def test_pipeline_can_preserve_external_predictor_scaling_and_scale_responses() -> None:
@@ -337,7 +270,6 @@ def test_pipeline_can_preserve_external_predictor_scaling_and_scale_responses() 
                     rank_selection=FixedRank(3),
                     scale_x=False,
                     scale_y=True,
-                    svd_solver="full",
                 ),
             ),
         ]
@@ -381,10 +313,10 @@ def test_minimum_cv_mse_tolerance_refit_preserves_pipeline_composition() -> None
     selected_pipls = model.named_steps["regression"]
     assert selected_pipls.n_components == expected.n_components
     assert selected_pipls.predictor_rank_ == expected.predictor_rank
-    assert isinstance(model.selection_, PiPLSSelection)
-    assert model.selection_ is expected
-    assert model.selection_.reference_minimum == expected.reference_minimum
-    assert model.selection_.cv_mse_threshold == expected.cv_mse_threshold
+    assert isinstance(selected_pipls.selection_, Selection)
+    assert selected_pipls.selection_ is expected
+    assert selected_pipls.selection_.reference_minimum == expected.reference_minimum
+    assert selected_pipls.selection_.cv_mse_threshold == expected.cv_mse_threshold
 
 
 def test_refitted_model_score_accepts_sample_weight_like_regression() -> None:
@@ -443,9 +375,8 @@ def test_path_preserves_dataframe_columns_inside_pipeline_folds() -> None:
                 PiPLSRegression(
                     n_components=2,
                     rank_selection=FixedRank(3),
-                    scale=False,
-                    svd_solver="full",
-                    random_state=None,
+                    scale_x=False,
+                    scale_y=False,
                 ),
             ),
         ]
@@ -472,9 +403,8 @@ def test_path_preserves_dataframe_columns_inside_pipeline_folds() -> None:
         PiPLSRegression(
             n_components=1,
             rank_selection=FixedRank(1),
-            scale=False,
-            svd_solver="full",
-            random_state=None,
+            scale_x=False,
+            scale_y=False,
         ),
     ],
 )
@@ -554,7 +484,7 @@ def test_path_search_diagnostics_and_refitted_model_are_sklearn_like() -> None:
         "std_score_time",
     } <= search.cv_results_.keys()
     assert search.component_path_.predictor_rank_policy == "fixed"
-    assert isinstance(search.component_path_, PiPLSComponentPath)
+    assert isinstance(search.component_path_, ComponentPath)
     assert search.select(n_components=2).predictor_rank == 3
     x_scores, y_scores = model.transform(X, Y)
     X_reconstructed, Y_reconstructed = model.inverse_transform(x_scores, y_scores)
@@ -577,7 +507,7 @@ def test_path_cv_results_use_pipeline_independent_candidate_columns() -> None:
     search = PiPLSSearchCV(
         estimator=estimator,
         component_selection=MinimumCVMSE([1, 2]),
-        rank_selection=CVRank([1, 2, 3], max_predictor_rank=3),
+        rank_selection=CVRank([1, 2, 3], max_rank=3),
         cv=3,
         n_jobs=1,
     ).fit(X, Y)

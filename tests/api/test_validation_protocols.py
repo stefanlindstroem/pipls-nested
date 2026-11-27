@@ -31,9 +31,8 @@ def _fixed() -> PiPLSRegression:
     return PiPLSRegression(
         n_components=1,
         rank_selection=FixedRank(2),
-        scale=False,
-        svd_solver="full",
-        random_state=None,
+        scale_x=False,
+        scale_y=False,
     )
 
 

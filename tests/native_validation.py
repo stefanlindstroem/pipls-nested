@@ -6,7 +6,7 @@ from sklearn.model_selection import cross_validate
 
 from pipls import PiPLSSearchCV
 from pipls.metrics import neg_response_standardized_mse
-from pipls.validation import PiPLSOOFReport
+from pipls.validation import OOFReport
 
 
 def native_report(estimator, X, y, *, cv, groups=None, n_jobs=None,
@@ -20,7 +20,7 @@ def native_report(estimator, X, y, *, cv, groups=None, n_jobs=None,
             return_estimator=True, return_indices=True, error_score="raise",
             params=None if groups is None else {"groups": groups},
         )
-    return PiPLSOOFReport.from_cv_results(
+    return OOFReport.from_cv_results(
         results, X, y, cv=cv, groups=groups, return_estimator=return_estimator,
         repetition_ids=repetition_ids,
     )

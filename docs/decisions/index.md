@@ -10,7 +10,7 @@ This index lists current numbered decisions only. Completed intermediate records
 - [0002: centering and scaling](0002-preprocessing-semantics.md)
 - [0004: selection loss](0004-response-standardized-mse.md)
 - [0007: exhaustive versus adaptive search](0007-predictor-rank-search-policies.md)
-- [0008: scalable predictor decomposition](0008-predictor-svd-policy.md)
+- [0008: exact predictor decomposition](0008-predictor-svd-policy.md)
 - [0009: exposed controls](0009-public-parameter-validation.md)
 - [0014: groups and weighting boundary](0014-validation-metadata-scope.md)
 - [0015: dataset and synthetic boundary](0015-dataset-and-synthetic-api.md)

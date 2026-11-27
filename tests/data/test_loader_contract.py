@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-import inspect
+import pickle
 from collections.abc import Callable, Mapping
 
 import numpy as np
@@ -22,10 +22,6 @@ def test_reference_loader_contract(
     x_shape: tuple[int, int],
     y_shape: tuple[int, int],
 ) -> None:
-    return_parameter = inspect.signature(loader).parameters["return_X_y"]
-    assert return_parameter.kind is inspect.Parameter.KEYWORD_ONLY
-    assert return_parameter.default is False
-
     with pytest.raises(TypeError, match="return_X_y must be a boolean"):
         loader(return_X_y=1)
 
@@ -46,17 +42,14 @@ def test_reference_loader_contract(
     assert not np.shares_memory(dataset.Y, second_dataset.Y)
 
     arrays = loader(return_X_y=True)
-    second_arrays = loader(return_X_y=True)
     assert isinstance(arrays, tuple)
-    assert isinstance(second_arrays, tuple)
     X, Y = arrays
-    second_X, second_Y = second_arrays
     np.testing.assert_array_equal(X, dataset.X)
     np.testing.assert_array_equal(Y, dataset.Y)
     assert not X.flags.writeable
     assert not Y.flags.writeable
-    assert not np.shares_memory(X, second_X)
-    assert not np.shares_memory(Y, second_Y)
+    assert not np.shares_memory(X, dataset.X)
+    assert not np.shares_memory(Y, dataset.Y)
 
     with pytest.raises(ValueError):
         X[0, 0] = 0.0
@@ -72,3 +65,15 @@ def test_reference_loader_contract(
         "n_features": x_shape[1],
         "n_targets": y_shape[1],
     }
+
+
+def test_packaged_dataset_pickle_round_trip() -> None:
+    dataset = load_pulp()
+    restored = pickle.loads(pickle.dumps(dataset))
+    np.testing.assert_array_equal(restored.X, dataset.X)
+    np.testing.assert_array_equal(restored.Y, dataset.Y)
+    assert not restored.X.flags.writeable
+    assert not restored.Y.flags.writeable
+    assert restored.feature_names == dataset.feature_names
+    assert restored.target_names == dataset.target_names
+    assert restored.metadata == dataset.metadata
