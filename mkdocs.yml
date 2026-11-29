@@ -8,11 +8,11 @@ theme:
   language: en
   features:
     - navigation.sections
-    - navigation.indexes
     - content.code.copy
 
 nav:
   - Home: index.md
+  - The Π-PLS workflow: workflow.md
   - Installation: installation.md
   - Tutorials:
       - 1. Quick start with Pulp: tutorials/quick_start.md
@@ -22,7 +22,7 @@ nav:
   - Scientific background:
       - Theory: theory.md
   - Reference:
-      - Overview: api/index.md
+      - API reference: api/index.md
       - PiPLSRegression: api/regression.md
       - PiPLSSearchCV: api/path.md
       - Path and selection: path_selection.md
@@ -90,5 +90,4 @@ markdown_extensions:
 
 extra_javascript:
   - javascripts/mathjax.js
-  - javascripts/mermaid.mjs
   - https://unpkg.com/mathjax@3/es5/tex-mml-chtml.js

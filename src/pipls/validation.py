@@ -159,7 +159,8 @@ class OOFReport:
     """Immutable held-out evidence and derived OOF diagnostics.
 
     Fold scores refer to individual fits; pooled OOF R2 refers to averaged
-    predictions in original response units. Repetition IDs are optional and
+    out-of-fold estimates in original response units. OOF status does not establish
+    independence of data-dependent selection. Repetition IDs are optional and
     identify complete partitions, not arbitrary blocks of folds.
     """
 

@@ -90,7 +90,7 @@ def test_spectral_non_nested_workflow(
     ]
     assert len(prediction_axes) == (2 if dataset == "tobacco" else 1)
     for axis in prediction_axes:
-        assert axis.get_ylabel() == "CV-predicted response (standardized)"
+        assert axis.get_ylabel() == "Estimated response (standardized)"
         assert axis.get_xlim() == axis.get_ylim()
         assert axis.get_aspect() == 1.0
         assert any("selection-conditioned CV" in text.get_text() for text in axis.figure.texts)

@@ -16,7 +16,7 @@ from pipls.inspection import (
 def _prediction_diagnostics() -> PredictionDiagnostics:
     return PredictionDiagnostics(
         observed=np.array([[1.0], [3.0], [5.0]], dtype=np.float32),
-        predicted=np.array([[0.0], [4.0], [5.0]], dtype=np.float32),
+        estimated=np.array([[0.0], [4.0], [5.0]], dtype=np.float32),
         prediction_kind="external",
     )
 
@@ -71,12 +71,13 @@ def test_display_factors_derive_weighted_response_directions() -> None:
 def test_prediction_diagnostics_derive_dependent_fields() -> None:
     diagnostics = _prediction_diagnostics()
 
+    np.testing.assert_array_equal(diagnostics.estimated, [[0.0], [4.0], [5.0]])
     np.testing.assert_array_equal(diagnostics.residual, [[1.0], [-1.0], [0.0]])
     np.testing.assert_array_equal(diagnostics.response_centers, [3.0])
     np.testing.assert_array_equal(diagnostics.response_scales, [2.0])
     np.testing.assert_allclose(diagnostics.observed_standardized, [[-1.0], [0.0], [1.0]])
     np.testing.assert_allclose(
-        diagnostics.predicted_standardized,
+        diagnostics.estimated_standardized,
         [[-1.5], [0.5], [1.0]],
     )
     np.testing.assert_allclose(

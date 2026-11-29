@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Rename `PredictionDiagnostics.predicted` and `predicted_standardized` to `estimated` and
+  `estimated_standardized` to cover fitted and predicted responses consistently. The result
+  constructor uses `estimated`; no compatibility aliases are retained. The `prediction_diagnostics()`
+  function signature, provenance labels and numerical calculations are unchanged.
+
 - Raise valid data-dependent local policy ranks to the candidate component count without a
   warning. Component feasibility uses the common hard predictor-rank ceiling; EPV caps apply
   to the baseline only. Record the realized ranks in CV and refit evidence.

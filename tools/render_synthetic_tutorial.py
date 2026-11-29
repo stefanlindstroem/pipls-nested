@@ -24,7 +24,6 @@ DEFAULT_OUTPUT_DIR = (
 )
 FIGURE_FILENAMES = (
     "component_path.svg",
-    "selected_component_path.svg",
     "predictor_rank_profile.svg",
     "observed_vs_predicted.svg",
 )
@@ -39,7 +38,7 @@ def _sha256(path: Path) -> str:
 
 
 def render_synthetic_tutorial_assets(output_dir: Path = DEFAULT_OUTPUT_DIR) -> Path:
-    """Generate the four synthetic tutorial figures and return the manifest path."""
+    """Generate the three synthetic tutorial figures and return the manifest path."""
 
     output_dir = output_dir.resolve()
     output_dir.mkdir(parents=True, exist_ok=True)

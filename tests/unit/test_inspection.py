@@ -201,7 +201,7 @@ def test_prediction_diagnostics_standardize_from_observed_responses() -> None:
         (observed - expected_center) / expected_scale,
     )
     np.testing.assert_allclose(
-        diagnostics.predicted_standardized,
+        diagnostics.estimated_standardized,
         (predicted - expected_center) / expected_scale,
     )
     np.testing.assert_allclose(
@@ -229,7 +229,7 @@ def test_prediction_diagnostics_normalize_vector_inputs_to_two_dimensions() -> N
     )
 
     assert diagnostics.observed.shape == (3, 1)
-    assert diagnostics.predicted.shape == (3, 1)
+    assert diagnostics.estimated.shape == (3, 1)
     assert diagnostics.response_centers.shape == (1,)
     assert diagnostics.standardized_rmse.shape == (1,)
     assert diagnostics.response_r2.shape == (1,)
@@ -247,10 +247,10 @@ def test_prediction_diagnostics_are_defensive_read_only_copies() -> None:
 
     for values in (
         diagnostics.observed,
-        diagnostics.predicted,
+        diagnostics.estimated,
         diagnostics.residual,
         diagnostics.observed_standardized,
-        diagnostics.predicted_standardized,
+        diagnostics.estimated_standardized,
         diagnostics.residual_standardized,
         diagnostics.response_centers,
         diagnostics.response_scales,
@@ -262,7 +262,7 @@ def test_prediction_diagnostics_are_defensive_read_only_copies() -> None:
     observed[0] = 100.0
     predicted[0] = 100.0
     assert diagnostics.observed[0, 0] == 1.0
-    assert diagnostics.predicted[0, 0] == 1.5
+    assert diagnostics.estimated[0, 0] == 1.5
 
     with pytest.raises(ValueError, match="read-only"):
         diagnostics.residual[0, 0] = 0.0

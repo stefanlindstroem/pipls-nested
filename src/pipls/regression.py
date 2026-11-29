@@ -234,7 +234,10 @@ class PiPLSRegression(
         return self
 
     def predict(self, X: ArrayLike, copy: bool = True) -> FloatArray:
-        """Predict responses in their original units.
+        """Evaluate the fitted regression map in original response units.
+
+        Returns fitted responses for training observations and response estimates
+        for other observations. This method does not establish their independence.
 
         Parameters
         ----------
@@ -246,8 +249,8 @@ class PiPLSRegression(
         Returns
         -------
         y_pred : ndarray of shape (n_samples,) or (n_samples, n_targets)
-            Predictions in original response units. A one-dimensional response
-            supplied to ``fit`` produces one-dimensional predictions.
+            Response estimates in original units. A one-dimensional response
+            supplied to ``fit`` produces one-dimensional estimates.
         """
 
         check_is_fitted(self, attributes=["coef_", "intercept_"])

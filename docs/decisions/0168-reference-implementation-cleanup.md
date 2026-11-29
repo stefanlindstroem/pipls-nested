@@ -53,11 +53,12 @@ not a total memory limit; no prepared inputs remain as fitted search state.
 
 The three tutorial renderers execute their corresponding numbered scripts with SVG output,
 then build provenance manifests from the same completed analysis. The Pulp renderer reuses the
-exhaustive domain and nested evidence for the additional tolerance and residual illustrations;
-only the distinct EPV illustration requires its own search. The numbered showcase presents the
-modeling workflow first and produces nine representative charts. Extended calibration charts
-remain in the tutorial. Sugarcane and Tobacco place their existing modeling entry points before
-local plotting helpers; the Home comparison retains its separate comparison purpose. These renderers do not introduce a separate installed plotting layer.
+exhaustive domain for the additional tolerance illustrations; only the distinct EPV illustration
+requires its own search. The numbered showcase presents the modeling workflow first and produces
+all twelve tutorial charts, including residual and calibration diagnostics. Sugarcane and Tobacco
+place their existing modeling entry points before local plotting helpers; the Home comparison
+retains its separate comparison purpose. These renderers do not introduce a separate installed
+plotting layer.
 
 Share equivalent observation-index, partition and group validation, terminal estimator resolution,
 and immutable array helpers. Preserve distinct scientific policies for constant columns, finite

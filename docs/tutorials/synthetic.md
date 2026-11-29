@@ -1,269 +1,122 @@
-# Inspect and refit a manually selected Π-PLS model
+# Model selection with synthetic data
 
-This tutorial continues the workflow introduced in the [Pulp quick start](quick_start.md), but uses
-deterministic synthetic data split into training and test rows so that the latent structure is known
-and prediction assessment remains independent of model selection. It inspects
-the validation evidence before choosing a component count, creates one explicit selection, and passes it to the final full-data refit.
+The purpose of this tutorial is to show how to inspect cross-validation results, make an informed
+choice of structural dimensions, fit the selected Π-PLS model, and assess predictions on independent
+test data. We use synthetic data with a known generating structure to aid interpretation.
 
-For programming use, the main complexity parameter is `n_components`, denoted by $h$. The
-**component path** records cross-validated prediction error as $h$ varies, with predictor rank
-$r_\Pi$ resolved internally at each $h$. See
-[Interpretation of the ranks](../theory.md#interpretation-of-the-ranks).
+The complete executable example is found in `examples/02_synthetic_path_selection.py`, and
+the three figures are saved in `examples/results/synthetic_tutorial/`.
 
-The workflow is to generate synthetic data, split its rows into training and test blocks, fit the
-search, inspect the component path, choose a component count and create one selection, optionally inspect the
-conditional predictor-rank profile, accept the selection, refit that same selection, and predict the
-external test data. If the selected path or conditional rank evidence is unsatisfactory, return to
-the selection step before accepting it.
-
-```mermaid
-flowchart TD
-    data["Generate and split synthetic data"]
-    search["Fit search"]
-    path["Inspect component path"]
-    select["Choose component count and create selection"]
-    review["Inspect selected path; optionally inspect rank profile"]
-    refit["Refit the same selection"]
-    predict["Predict external test data"]
-
-    data --> search --> path --> select --> review --> refit --> predict
-    review -. "revise" .-> select
-```
-
-The tutorial deliberately stops after one prediction plot. Scores, loadings, Π-PLS factorization
-plots, and nested CV diagnostics are introduced in the
-[complete Pulp tutorial](pulp.md).
-
-## Setup
-
-The following setup is taken from the maintained script. Run the snippets in a source-checkout
-script (`__file__` determines the default figure output directory).
+## Assemble the data
 
 ```python
---8<-- "examples/02_synthetic_path_selection.py:synthetic-setup"
+--8<-- "examples/02_synthetic_path_selection.py:synthetic-imports"
 ```
-
-## Define the validation splitter
-
-The component path uses reproducible shuffled five-fold cross-validation. The splitter definition
-is shown explicitly because it determines every fold-level fit and every CV-MSE value below:
-
-```python
---8<-- "examples/02_synthetic_path_selection.py:define-synthetic-cv"
-```
-
-For grouped, blocked, or ordered observations, replace `KFold` with a splitter that represents the
-sampling design rather than shuffling those structures.
-
-## Generate and split synthetic data
-
-Generate one reproducible synthetic `X, Y` pair and split its rows into training and test blocks:
 
 ```python
 --8<-- "examples/02_synthetic_path_selection.py:generate-synthetic-data"
 ```
 
-The details of the synthetic data generation are not important for learning Π-PLS regression analysis, but the generating structure contains:
+The generating model contains two shared directions, two predictor-specific directions and one
+response-specific direction. Thus two shared modes relate the predictor and response blocks,
+and the predictor block contains four structured directions. The 120 training observations are
+used for selection and fitting; the remaining 60 are reserved for independent predictive assessment.
 
-- two shared directions that affect both predictors and responses;
-- two predictor-specific directions that affect only the predictors;
-- one response-specific direction that affects only the responses.
-
-The shared dimension, and therefore the intended predictive paired-mode count, is two, while the
-predictor block contains four structured directions in total. These known values help interpret the
-example, but cross-validation is not required to recover them exactly in a finite noisy sample.
-
-## Fit the search
-
-Fit the component search just as you would fit a PLS component search:
+## Perform model search
 
 ```python
 --8<-- "examples/02_synthetic_path_selection.py:fit-synthetic-search"
 ```
 
-`n_components` is the quantity displayed on the component path. The conditionally resolved
-predictor rank $r_\Pi$ is already incorporated into each row; it can be inspected later under
-[Optional: inspect the conditional predictor-rank profile](#inspect-conditional-predictor-rank-profile).
+The search uses reproducible shuffled five-fold cross-validation and `RankSearch()` to select
+predictor rank at each component count. With `refit=False`, the search computes selection evidence
+without fitting a final model. For grouped or ordered data, choose a splitter appropriate to the
+sampling design.
 
-At this stage the search owns validation evidence and an automatic `selection_`. With
-`refit=False`, no final model has been fitted. The manual choice below need not agree with
-the automatic selection.
-
-## Inspect the component path { #retrieve-selection-evidence }
-
-The component path is the PLS-like view of model complexity: one row for each evaluated $h$, with
-the conditionally resolved predictor rank already incorporated. Retrieve it before making a
-manual choice:
+## Inspect and select structural dimensions { #retrieve-selection-evidence }
 
 ```python
 --8<-- "examples/02_synthetic_path_selection.py:inspect-synthetic-component-path"
 ```
 
-Define a local component-path plotter once, then render the path without highlighting a selection:
+![Synthetic component path](../assets/generated/synthetic/component_path.svg)
 
-```python
---8<-- "examples/02_synthetic_path_selection.py:define-synthetic-component-path-plotter"
-```
+The figure plots `path.mean_cv_mse` against `path.n_components`, with error bars given by
+`path.std_cv_mse`. These show one standard deviation across validation splits. Each point already incorporates the predictor rank selected for that component count.
 
-```python
---8<-- "examples/02_synthetic_path_selection.py:plot-synthetic-component-path"
-```
-
-![Synthetic component path before manual selection](../assets/generated/synthetic/component_path.svg)
-
-The mean CV-MSE falls markedly from one to two components and changes little at three. The bars
-show one population standard deviation across the materialized validation splits on either side
-of each mean. They describe split-to-split variability; they are not confidence intervals and do
-not enter selection.
-
-## Choose the component count and create the selection
-
-This tutorial makes a **manual visual parsimony choice** from the path: retain two components,
-because the mean CV-MSE drops markedly from one to two components and changes little at three. This
-is a judgment based on the plotted path, not an automated elbow rule. Record the chosen component
-count and create the corresponding immutable search selection:
+Mean CV-MSE decreases substantially from one to two components and changes little at three.
+Although the automatic selection (`search.selection_`) retains three components, we choose two
+for parsimony, consistent with the known shared structure:
 
 ```python
 --8<-- "examples/02_synthetic_path_selection.py:choose-synthetic-selection"
 ```
 
-The static script records that manual choice so the example is reproducible. For rule-based
-selection instead, `search.select(component_selection=MinimumCVMSE())` retains the smallest component count within
-the configured CV-MSE tolerance of the path minimum; see
-[Component path and component selection](../path_selection.md#component-path-and-component-selection).
+This is a manual choice based on the evidence, not an automated elbow rule. The `selection` object
+records the chosen component count and its associated predictor rank.
 
-## Inspect the selected evidence
+### Inspect the conditional predictor-rank profile { #inspect-conditional-predictor-rank-profile }
 
-The selected component-path row can be reviewed without fitting a final model. For advanced
-inspection, also retrieve the predictor-rank profile conditional on the chosen component count.
-The same `path` object is reused for the selected presentation:
+This step is optional. It is primarily of interest to users who wish to investigate how the predictive performance depends on the retained predictor rank for a given component count.
 
 ```python
 --8<-- "examples/02_synthetic_path_selection.py:inspect-synthetic-selected-evidence"
 ```
 
-`selection` is the complete immutable row $[h,r_\Pi(h)]$, where $r_\Pi(h)$ is the predictor rank
-already resolved by the fitted search. The selection will be passed unchanged to `fit_selected()` if the
-evidence is accepted.
-
-### Selected component path
-
-```python
---8<-- "examples/02_synthetic_path_selection.py:plot-synthetic-selected-component-path"
-```
-
-![Synthetic selected component path](../assets/generated/synthetic/selected_component_path.svg)
-
-The path is unchanged; the orange diamond identifies the selected two-component row without repeating the evaluation.
-
-### Optional: inspect the conditional predictor-rank profile { #inspect-conditional-predictor-rank-profile }
-
-The component path is usually sufficient for the component-count decision. To inspect how the
-predictor rank was resolved at the chosen $h$, retrieve the conditional predictor-rank profile:
-
-```python
---8<-- "examples/02_synthetic_path_selection.py:plot-synthetic-rank-profile"
-```
-
 ![Synthetic predictor-rank profile](../assets/generated/synthetic/predictor_rank_profile.svg)
 
-The profile shows the predictor ranks actually evaluated at the chosen $h$. Here both the exact
-minimum-CV-MSE reference and the tolerance-based selection retain predictor rank five, one above the four
-structured predictor directions in the generating model. Cross-validation targets predictive performance in
-the finite noisy sample; it need not recover the generating rank exactly. See
-[Conditional predictor-rank selection](../path_selection.md#conditional-predictor-rank-selection) for the
-selection rule and [Predictor-rank policies](../path_selection.md#predictor-rank-policies) for alternative
-search configurations.
+The figure plots `rank_profile.mean_cv_mse` against `rank_profile.predictor_rank`, with error bars
+from `rank_profile.std_cv_mse`. The orange diamond marks `rank_profile.selection`, the selected
+rank for two components.
 
-The selected path and optional rank profile are the model-selection evidence in this workflow.
-If they make the choice unsatisfactory, revise `n_components` and create a new selection.
-Once accepted, keep that immutable selection fixed for final refitting and any later
-selection-conditioned CV diagnosis.
+Due to noise, the selected rank is five, although four predictor directions were used to generate the data. See [Path and selection](../path_selection.md) for alternative selection policies.
 
-## Refit the selected pair
-
-The final estimator consumes the accepted selection:
+## Fit the selected model
 
 ```python
 --8<-- "examples/02_synthetic_path_selection.py:refit-synthetic-model"
 ```
 
-`fit_selected(selection=selection)` does not resolve the component choice again. It verifies that the
-selection belongs to the fitted search, fits a model with exactly its component count and predictor
-rank on all training observations, and attaches the same immutable object as `model.selection_` after the
-fit succeeds. The search remains the owner of the path evidence; the returned estimator owns
-prediction and fitted-model inspection.
+`fit_selected()` uses the accepted `selection` to fit the regression model on all training
+observations without repeating model selection.
 
-## Evaluate independent predictions
-
-Predictions are calculated for the held-out test rows after the selected pair has been refitted on
-all training rows:
+## Assess independent predictions
 
 ```python
 --8<-- "examples/02_synthetic_path_selection.py:evaluate-synthetic-predictions"
 ```
 
-The completed diagnostic result is then rendered:
-
-```python
---8<-- "examples/02_synthetic_path_selection.py:plot-synthetic-predictions"
-```
-
 ![Synthetic observed versus predicted responses on independent test data](../assets/generated/synthetic/observed_vs_predicted.svg)
 
-The prediction plot uses the held-out test block. `model.score(X_test, Y_test)` supplies the corresponding uniform
-average of the response-wise coefficients of determination.
+The figure plots `diagnostics.estimated_standardized` against
+`diagnostics.observed_standardized`, with a different color and marker for each response.
+The diagonal marks exact agreement. The title reports the arithmetic mean of
+`diagnostics.response_r2`, approximately 0.89 in this example.
 
-## Minimal reusable workflow
+Unlike the [quick-start](quick_start.md) fit-quality figure, this figure uses observations not
+involved in model selection or fitting. It therefore provides independent predictive evidence.
 
-For ordinary manual selection, the essential sequence is:
+### Response-wise predictive performance
+
+The mean response-wise $R^2$ summarizes predictive performance across all responses. However,
+the individual responses need not be predicted equally well. Their coefficients of determination
+are available in `diagnostics.response_r2`.
 
 ```python
-from sklearn.model_selection import KFold
-
-from pipls import PiPLSSearchCV
-from pipls.selection import RankSearch
-
-cv = KFold(n_splits=5, shuffle=True, random_state=0)
-search = PiPLSSearchCV(rank_selection=RankSearch(), cv=cv, refit=False).fit(X_train, Y_train)
-
-path = search.component_path_
-# Inspect path before assigning chosen_n_components.
-selection = search.select(n_components=chosen_n_components)
-# For rule-based selection instead:
-# from pipls.selection import MinimumCVMSE
-# selection = search.select(component_selection=MinimumCVMSE())
-# Optionally, for advanced inspection:
-rank_profile = search.predictor_rank_profile(selection.n_components)
-# Inspect the selected evidence; revise selection if needed.
-
-model = search.fit_selected(
-    X_train,
-    Y_train,
-    selection=selection,
-)
-Y_pred = model.predict(X_test)
+--8<-- "examples/02_synthetic_path_selection.py:inspect-synthetic-response-r2"
 ```
 
-Use `model.selection_` to inspect the fitted estimator's retained provenance after refitting. Use
-the pre-existing `selection` as the workflow handoff whenever search evidence, OOF reporting, and
-final refitting must refer to exactly the same row.
+| Response | $R^2$ |
+| --- | ---: |
+| `y_000` | 0.864 |
+| `y_001` | 0.949 |
+| `y_002` | 0.872 |
 
-## Continue with real data
+The second response has the highest $R^2$. Examining response-wise measures alongside their
+mean helps identify responses for which the model provides less satisfactory predictions.
 
-The [complete Pulp tutorial](pulp.md) adds nested CV predictions, immutable
-inspection objects, standard PLS-family plots, and Π-PLS-specific factorization plots.
+## Next steps
 
-For exact signatures and advanced behavior, see:
-
-- [`PiPLSSearchCV`](../api/path.md#pipls.PiPLSSearchCV);
-- [`PiPLSRegression`](../api/regression.md#pipls.PiPLSRegression);
-- [Path and selection](../path_selection.md).
-
-## Reproduce this tutorial
-
-The executable calculation is maintained in `examples/02_synthetic_path_selection.py`, and the
-code blocks above are checked snippets from that file. From a source checkout, `make docs-figures`
-regenerates the four SVG figures and `make docs` regenerates them before building the strict site.
-See [Documentation reproducibility](../reproducibility.md#documentation-reproducibility) for the
-required dependencies and distribution-level checks.
+Continue with the [complete Pulp analysis](pulp.md) for predictive assessment by nested
+cross-validation and interpretation of a fitted model, or consult the
+[model-selection reference](../api/path.md) for exact API details.

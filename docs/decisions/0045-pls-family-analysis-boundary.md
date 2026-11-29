@@ -55,7 +55,7 @@ The following analyses use estimator-neutral numerical terminology:
 - regression-coefficient inspection;
 - balanced score-loading biplots;
 - score-distance and X-reconstruction-residual diagnostics;
-- observed-versus-predicted and residual diagnostics.
+- observed-versus-estimated and residual diagnostics.
 
 Their public numerical inspection functions may accept a fitted `PLSRegression` or
 `PiPLSRegression` when the object exposes the required fitted attributes and transformations. The

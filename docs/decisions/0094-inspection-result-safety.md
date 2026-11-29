@@ -24,14 +24,15 @@ safety with storage semantics.
    relationships.
 3. Array-containing records reconstruct through their constructors during unpickling so read-only
    NumPy storage is restored.
-4. `PredictionDiagnostics` derives its dependent diagnostic arrays from observed and predicted
-   responses. Checks required to carry out those calculations safely, such as aligned shapes,
-   nonconstant observed responses, and finite representability, remain with that computation.
+4. `PredictionDiagnostics` derives its dependent diagnostic arrays from `observed` and
+   `estimated` responses (fitted or predicted). Checks required to carry out those calculations
+   safely, such as aligned shapes, nonconstant observed responses, and finite representability,
+   remain with that computation.
    The public `prediction_diagnostics()` function owns response normalization and prediction-kind
    validation.
 5. Biplot norms use max-scaled Euclidean calculations, and the balancing factor is formed as a
    quotient of square roots rather than by first forming a potentially overflowing norm ratio.
-6. Prediction centers, sample scales, standardized RMSE, and response-wise $R^2$ use scaled
+6. Response centers, sample scales, standardized RMSE, and response-wise $R^2$ use scaled
    calculations. Residual, centering, standardization, and factor products are checked immediately
    for finite float64 representability.
 7. Observation score covariance is formed after one common finite scaling of the centered training
@@ -45,9 +46,9 @@ safety with storage semantics.
 
 ## Consequences
 
-Ordinary fitted-model and prediction results retain their values, shapes, field names, defensive
-copies, and numerical safety. The package no longer maintains a second exhaustive validation model
-for arbitrary direct construction of inspection result records.
+Ordinary fitted-model and prediction results retain their values, shapes, defensive copies, and
+numerical safety. The package no longer maintains a second exhaustive validation model for
+arbitrary direct construction of inspection result records.
 
 Dataset metadata policy is owned separately by Decision 0015 and is not part of this
 inspection-result contract.

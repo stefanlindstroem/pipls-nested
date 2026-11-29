@@ -24,7 +24,6 @@ from pipls.selection import EPVRank
 from pipls.validation import OOFReport
 
 ANALYSIS_DIR = Path(__file__).resolve().parent / "results" / "sugarcane_post_analysis"
-CV = KFold(n_splits=5, shuffle=True, random_state=0)
 
 
 def main() -> None:
@@ -35,9 +34,10 @@ def main() -> None:
     response_names = list(data.target_names)
 
     # Resolve predictor rank per search partition using EPV with five samples per rank.
+    cv = KFold(n_splits=5, shuffle=True, random_state=0)
     search = PiPLSSearchCV(
         rank_selection=EPVRank(samples_per_rank=5.0),
-        cv=CV,
+        cv=cv,
     ).fit(X, Y)
     path = search.component_path_
     selection = search.selection_
@@ -228,12 +228,12 @@ def _plot_prediction_diagnostics(
     for response, name in enumerate(response_names):
         axes[0].scatter(
             diagnostics.observed_standardized[:, response],
-            diagnostics.predicted_standardized[:, response],
+            diagnostics.estimated_standardized[:, response],
             label=name,
             alpha=0.75,
         )
         axes[1].scatter(
-            diagnostics.predicted_standardized[:, response],
+            diagnostics.estimated_standardized[:, response],
             diagnostics.residual_standardized[:, response],
             label=name,
             alpha=0.75,
@@ -241,7 +241,7 @@ def _plot_prediction_diagnostics(
     identity_values = np.concatenate(
         [
             diagnostics.observed_standardized.ravel(),
-            diagnostics.predicted_standardized.ravel(),
+            diagnostics.estimated_standardized.ravel(),
         ]
     )
     identity_lower = float(identity_values.min())
@@ -268,11 +268,11 @@ def _plot_prediction_diagnostics(
     axes[0].set_xlabel("Observed response (standardized)")
     nested = diagnostics.prediction_kind == "nested_oof"
     cv_label = "Nested CV" if nested else "CV"
-    prediction_label = "Nested CV" if nested else "selection-conditioned CV"
-    axes[0].set_ylabel(f"{cv_label}-predicted response (standardized)")
+    assessment_label = "Nested CV" if nested else "selection-conditioned CV"
+    axes[0].set_ylabel("Estimated response (standardized)")
 
     axes[1].axhline(0.0, linewidth=1.0, linestyle="--", color="0.35")
-    axes[1].set_xlabel(f"{cv_label}-predicted response (standardized)")
+    axes[1].set_xlabel("Estimated response (standardized)")
     axes[1].set_ylabel("Standardized residual")
 
     positions = np.arange(len(response_names))
@@ -286,7 +286,7 @@ def _plot_prediction_diagnostics(
     axes[0].legend()
     axes[1].legend()
     figure.suptitle(
-        rf"Sugarcane $\Pi$-PLS prediction diagnostics — {prediction_label}"
+        rf"Sugarcane $\Pi$-PLS response diagnostics — {assessment_label}"
     )
     figure.savefig(output_path)
     plt.close(figure)

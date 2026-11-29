@@ -1,55 +1,51 @@
 # Examples
 
-The six numbered scripts form a progression from a short automatic fit to explicit model selection,
-method comparison, and complete real-data analyses. Each example is meant to add one main idea. Run
-the scripts when you want the numerical details, figures, and exact configuration; this page is only
-a guide to what each example teaches.
+The six numbered examples illustrate automatic and manual model selection, method comparison,
+and complete real-data analyses. Each script provides an executable workflow with its numerical
+settings, results and figures. Choose an example according to the task you wish to perform.
 
 For the underlying API, see the [path-selection reference](api/path.md). For the packaged real
 datasets and their provenance, see the [dataset guide](datasets.md).
 
 ## Choose an example
 
-1. **`01_pulp_quick_start.py` — start with the shortest complete workflow.** Search, select by a CV
-   rule, refit, and inspect fitted predictions on [Pulp](datasets.md#pulp-real-data-integration).
-   The [Quick Start tutorial](tutorials/quick_start.md) follows this example.
+1. **`01_pulp_quick_start.py` — automatic model selection.** Select and fit a model using the
+   default settings, and inspect fitted responses on [Pulp](datasets.md#pulp-real-data-integration).
+   See the [quick-start tutorial](tutorials/quick_start.md).
 
-2. **`02_synthetic_path_selection.py` — inspect before selecting.** Examine the component path, make
-   an explicit component-count choice, inspect the corresponding predictor-rank evidence, refit that
-   selection, and assess it on independent test data. See the
+2. **`02_synthetic_path_selection.py` — manual model selection.** Examine the component path,
+   choose the component count, and inspect the conditional predictor-rank profile. Fit the selected
+   model and assess its predictions on independent test data. See the
    [synthetic tutorial](tutorials/synthetic.md).
 
-3. **`03_pls_path_comparison.py` — compare PLS-family component paths.** Compare the two Π-PLS
-   response-subspace policies with ordinary PLS on the same validation splits. This is a comparison
-   workflow rather than a model-selection recipe; see
+3. **`03_pls_path_comparison.py` — method comparison.** Compare the component paths of the two Π-PLS
+   response-subspace policies and ordinary PLS using the same cross-validation splits. See
    [Compare response-subspace policies](#compare-response-subspace-policies).
 
-4. **`04_pulp_real_data.py` — showcase the complete Π-PLS workflow.** Explore exhaustive CV,
-   manually choose a parsimonious component count, assess using nested CV and interpret the final model.
-   Nested CV repeats predictor-rank selection at the prescribed component count. The
-   [Pulp tutorial](tutorials/pulp.md) is the guided version, with extended calibration and
-   residual illustrations. The executable showcase renders only its representative figures.
+4. **`04_pulp_real_data.py` — complete real-data analysis.** Use exhaustive predictor-rank search,
+   choose a parsimonious component count, assess predictive performance by conditional nested CV,
+   and interpret the final model. The [Pulp tutorial](tutorials/pulp.md) follows this example,
+   which generates all its figures.
 
-5. **`05_sugarcane_real_data.py` — regularize a spectral predictor subspace explicitly.** Resolve
-   $r_\Pi$ with fit-local EPV, select the component count automatically, inspect non-nested CV diagnostics at fixed dimensions,
-   and interpret the retained wavelength directions on
+5. **`05_sugarcane_real_data.py` — spectral regression with an EPV rank policy.** Select the predictor
+   rank using fit-local EPV and the component count using CV-MSE. Inspect selection-conditioned CV
+   diagnostics at the selected dimensions and interpret the retained predictor directions on
    [Sugarcane](datasets.md#sugarcane-spectral-integration). See the
    [EPV policy](path_selection.md#epv-policy) and the distinct roles of
-   [$r_\Pi$ and $h$](theory.md#interpretation-of-the-ranks).
+   [predictor rank and component count](theory.md#interpretation-of-the-ranks).
 
-6. **`06_tobacco_real_data.py` — regularize spectral rank from validation evidence.** Optimize
-   $r_\Pi$, but use a 20% relative tolerance to prefer a smaller retained predictor subspace when
-   its CV performance remains close to the conditional optimum. Apply component-count parsimony in
-   a separate tolerance stage, inspect non-nested CV diagnostics, and interpret the final fit on
-   [Tobacco](datasets.md#tobacco-spectral-integration). See
+6. **`06_tobacco_real_data.py` — spectral regression with CV-based rank selection.** Use separate
+   20% relative tolerances for predictor-rank and component selection to favor smaller structural
+   dimensions within the respective CV-MSE thresholds. Inspect selection-conditioned CV diagnostics
+   and interpret the final model on [Tobacco](datasets.md#tobacco-spectral-integration). See
    [search-owned selection rules](path_selection.md#search-owned-selection-rules).
 
 ## Compare response-subspace policies {#compare-response-subspace-policies}
 
 Example 03 compares the default `"cross_covariance"` Π-PLS policy, the `"least_squares"` software
 extension, and ordinary PLS while holding the validation splits fixed. It uses the three packaged
-real datasets and one deliberately difficult synthetic case. It does not fit a final model or claim
-that one method is generally superior.
+real datasets and one deliberately difficult synthetic case. The comparison provides dataset-specific
+cross-validation evidence for the three methods.
 
 The two Π-PLS constructions are described under
 [Response-subspace selection](theory.md#response-subspace-selection). Cross-covariance is the
@@ -58,12 +54,11 @@ extension.
 
 ## Complete real-data analyses {#complete-real-data-analyses}
 
-Pulp showcases exhaustive development search, manual component selection and repeated nested
-assessment at the prescribed count. Sugarcane and Tobacco use single shuffled five-fold
-partitions for inexpensive, selection-conditioned CV diagnostics, identified in their prediction
-figure titles. Sugarcane uses increasing wavelength and Tobacco decreasing wavenumber throughout
-its spectral plots. All three interpret the final full-data model separately. Dataset sources,
-licenses, and preparation are documented in the [dataset guide](datasets.md).
+Pulp uses repeated nested CV to assess predictor-rank selection at the prescribed component count.
+Sugarcane and Tobacco reuse their shuffled five-fold search partitions for selection-conditioned
+CV diagnostics. All three examples interpret the final model fitted to the entire dataset.
+The spectral plots use increasing wavelength for Sugarcane and decreasing wavenumber for Tobacco.
+Dataset sources, licenses and preparation are documented in the [dataset guide](datasets.md).
 
 ## Run the examples
 
@@ -74,21 +69,20 @@ python -m pip install ".[examples]"
 python examples/01_pulp_quick_start.py
 ```
 
-Generated files are written below `examples/results/`. The quick-start, synthetic and Pulp
-tutorial renderers execute these same examples with SVG output, rather than duplicating their
-modeling and representative chart construction. Run the complete maintained set with:
+Generated files are written below `examples/results/`. The documentation figures for the quick-start,
+synthetic and Pulp tutorials are generated from the corresponding executable examples. Run all six
+examples with:
 
 ```bash
 make examples
 ```
 
-The longer examples are separate from `make check` because they are application workflows rather
-than package tests.
+Use `make check` for package qualification and `make examples` for the application workflows.
 
-Component paths and selection-conditioned CV reports are model-development evidence,
-not independent post-selection validation. Nested reports assess the selection procedure actually
-repeated in each outer training partition; a manually prescribed count remains conditional if
-it was chosen using the assessed data. Applications with grouped, temporal, or otherwise
-structured data should supply an appropriate splitter. See
-[Path and selection](path_selection.md) for search and selection contracts and
-[OOF diagnostics](oof_diagnostics.md) for nested and selection-conditioned CV reporting.
+Component paths and selection-conditioned CV reports provide evidence for model development.
+Nested CV reports assess the selection steps repeated within each outer training partition.
+Independent predictive assessment requires all data-dependent choices to be made without the
+assessed observations. The Pulp assessment is conditional on the component count chosen using
+all observations. Applications with grouped, temporal, or otherwise structured data should supply
+an appropriate splitter. See [Path and selection](path_selection.md) for search and selection
+contracts and [OOF diagnostics](oof_diagnostics.md) for nested and selection-conditioned CV reporting.

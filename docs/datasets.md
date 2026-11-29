@@ -2,13 +2,13 @@
 
 Π-PLS distributes three reviewed real-data regression datasets as installed package resources:
 [Pulp](#pulp-real-data-integration), [Sugarcane](#sugarcane-spectral-integration), and
-[Tobacco](#tobacco-spectral-integration). This page owns their provenance, licensing, adaptation,
-matrix dimensions, and direct resource locations. Exact loader and container signatures are in the
-[Datasets and generators API](api/datasets.md).
+[Tobacco](#tobacco-spectral-integration). This page describes their provenance, licensing,
+adaptation, matrix dimensions, and resource locations. Exact loader and container signatures
+are in the [Datasets and generators API](api/datasets.md).
 
-Real-data reading remains user-owned in general. Π-PLS provides no generic registry, downloader, or
-required metadata sidecar for user data. The three named reference datasets are explicit exceptions:
-they are bundled with the installed distribution and require no network access.
+The three datasets are bundled with the installed distribution and available offline.
+For your own datasets, load the predictor and response matrices using your preferred tools
+and pass them to the estimator.
 
 ```python
 from pipls.datasets import load_pulp, load_sugarcane, load_tobacco
@@ -26,8 +26,8 @@ The loaders apply no imputation, centering, scaling, row filtering, or learned p
 
 ## Using the raw files outside Python
 
-The named loaders read ordinary language-neutral resources. The same files can be consumed directly
-from R, C++, MATLAB, Julia, or another environment. For reproducible non-Python use, prefer a tagged
+The datasets use CSV and JSON resources that can also be read directly in R, C++, MATLAB,
+Julia, or another environment. For reproducible non-Python use, prefer a tagged
 source release, source distribution, or wheel rather than a moving development branch or an
 installation path tied to one environment.
 
@@ -58,19 +58,17 @@ adapted from the supplementary material for the following article:
 > [doi:10.1016/j.compchemeng.2025.109143](https://doi.org/10.1016/j.compchemeng.2025.109143).
 
 The article identifies the refiner controls, internal state variables, pulp descriptions, and
-handsheet properties as supplementary data. The package-owned dataset selects the documented
+handsheet properties as supplementary data. The packaged dataset contains the documented
 fiber-property and response columns from that public supplementary table.
 
 `load_pulp()` reads the installed package resources and returns labels and metadata together with
-the two model matrices. Public provenance is stored once under `dataset.metadata["provenance"]`.
-The installed resources are the sole active Pulp matrix representation.
+the two model matrices. Dataset provenance is available in `dataset.metadata["provenance"]`.
 
 ## Sugarcane spectral integration {#sugarcane-spectral-integration}
 
 The installed Sugarcane resources contain 57 samples, 1,721 LabSpec absorbance predictors spanning
-780 through 2500 nm, and four responses: total sugar, crude protein, acid detergent fiber, and in
-vitro
-organic matter digestibility. The original public dataset is:
+780 through 2500 nm, and four responses: total sugar, crude protein, acid detergent fiber,
+and in vitro organic matter digestibility. The original public dataset is:
 
 > Chaix, G., Bendoula, R., and Zgouz, A. (2021). Data set of Visible-Near Infrared handled and
 > micro-spectrometers -- comparison of their accuracy for predicting some sugarcane properties.
@@ -85,12 +83,11 @@ The accompanying data paper is:
 > properties. *Data in Brief*, **31**, 106013.
 > [doi:10.1016/j.dib.2020.106013](https://doi.org/10.1016/j.dib.2020.106013).
 
-The Mendeley collection is licensed CC BY 4.0. The package adaptation matches the public LabSpec
-and response tables by `Sample`, removes three rows whose total-sugar response is missing, and
-applies no imputation or spectral preprocessing. `load_sugarcane()` returns the labeled package
-dataset with read-only model arrays or those arrays directly. The compact spectral-axis description
-in `metadata.json` avoids repeating 1,721 equivalent per-wavelength descriptions while still
-defining every predictor column exactly.
+The Mendeley collection is licensed CC BY 4.0. The package adaptation matches the public
+LabSpec and response tables by `Sample`, removes three rows whose total-sugar response is
+missing, and applies no imputation or spectral preprocessing. `load_sugarcane()` returns the
+labeled package dataset with read-only model arrays or those arrays directly. The spectral-axis
+description in `metadata.json` defines the wavelength of every predictor column.
 
 ## Tobacco spectral integration {#tobacco-spectral-integration}
 

@@ -1,15 +1,15 @@
 # Model inspection
 
-`pipls.inspection` provides pure numerical inspection helpers. Results are immutable defensive
-copies; the module does not render figures or write files. `pipls_display_factors()` is specific to
-Π-PLS, while latent structure, biplot coordinates, observation diagnostics, and prediction
-diagnostics use PLS-family quantities and can also accept compatible fitted PLS estimators.
-Inspection requires real-valued numerical inputs; complex arrays are rejected. Finite real
+`pipls.inspection` provides numerical results for interpreting fitted models and assessing
+response estimates. Results are immutable defensive copies for caller-controlled visualization.
+`pipls_display_factors()` is specific to Π-PLS. Latent structure, biplot coordinates, and
+observation diagnostics also accept compatible fitted PLS estimators; prediction diagnostics
+operate on response arrays. Inspection requires real-valued numerical inputs. Finite real
 inputs either produce finite float64 inspection quantities or raise `ValueError` when a
 requested derived quantity is not representable.
 
 The [Pulp tutorial](tutorials/pulp.md#interpret-representative-fitted-model-plots) shows maintained
-plots built from these results. Rendering remains caller-owned.
+plots built from these results.
 
 ## Π-PLS factors
 
@@ -22,14 +22,14 @@ A fitted `PiPLSRegression` represents its centered and scaled regression map as
 `pipls_display_factors()` returns copied factors with deterministic display signs. Applying the same
 sign to paired columns of $\mathbf{P}$ and $\mathbf{Q}$ leaves the regression map unchanged. The
 default convention makes the first largest-magnitude predictor entry nonnegative; a selected
-response can instead anchor the orientation. These sign choices affect display only and do not
-change predictions or imply a positive or negative physical effect.
+response can instead anchor the orientation. These sign choices affect display orientation
+only; the fitted regression map is invariant. Physical effects require separate evidence.
 
 ### Predictor directions { #predictor-directions }
 
-Columns of `predictor_directions` are orthonormal predictor directions $\mathbf{P}$ in the regression
-factorization. They are not X reconstruction loadings, which instead describe predictor
-reconstruction from scores and are returned by `latent_structure()`.
+Columns of `predictor_directions` are orthonormal predictor directions $\mathbf{P}$ in the
+regression factorization. For predictor reconstruction loadings, use `latent_structure()`. See
+[Canonical terminology](theory.md#canonical-terminology) for the distinction.
 
 ### Dilation { #dilation }
 
@@ -61,19 +61,20 @@ Theory: [Diagonal latent coupling](theory.md#diagonal-latent-coupling).
 ## Latent structure
 
 `latent_structure()` copies fitted X scores, X loadings, Y loadings, and original-unit coefficients
-without recomputing, rescaling, or sign-adjusting them. They describe the supplied fitted model and
-are not validation results.
+in their original fitted representation. These quantities describe the supplied fitted model.
 
 ### Scores { #scores }
 
-Columns of `x_scores` locate observations in fitted latent coordinates. Proximity is descriptive;
-it does not establish groups, confidence regions, or outliers.
+Columns of `x_scores` locate observations in fitted latent coordinates. Proximity describes
+similarity in the displayed score coordinates. Statistical identification of groups, confidence
+regions, or outliers requires additional analysis.
 
 ### X loadings { #x-loadings }
 
-Columns of `x_loadings` describe predictor reconstruction from scores. They are not
-regression coefficients or Π-PLS predictor directions, and component signs may reverse without
-changing the model.
+Columns of `x_loadings` describe predictor reconstruction from scores. Component signs may
+reverse without changing the model. See [Canonical
+terminology](theory.md#canonical-terminology) for the distinction between reconstruction
+loadings and Π-PLS directions.
 
 ### Y loadings { #y-loadings }
 
@@ -111,7 +112,7 @@ a_k=\sqrt{\frac{\lVert p_k\rVert_2}{\lVert t_k\rVert_2}},\qquad
 
 Plot `sample_coordinates` for observations and vectors from the origin to `predictor_coordinates`
 for predictors. Similar arrow directions indicate similar loading patterns in the displayed plane;
-they are not causal effects or automatic importance measures.
+Causal interpretation and variable importance require separate evidence.
 
 ::: pipls.inspection.BiplotCoordinates
     options:
@@ -124,39 +125,45 @@ they are not causal effects or automatic importance measures.
 
 ## Prediction diagnostics
 
-`prediction_diagnostics()` takes observed and predicted responses explicitly and requires a
-provenance label. Standardization uses centers and sample standard deviations calculated from the
-observed responses and does not alter the original-unit predictions. Selection-conditioned CV
-predictions remain descriptive post-selection diagnostics rather than an independent estimate of
+`prediction_diagnostics()` takes observed responses and model-based estimates explicitly and
+requires a provenance label. The result stores them as `observed` and `estimated`
+in original units, with `residual` equal to observed minus estimated. Standardization uses
+centers and sample standard deviations calculated from the observed responses. Selection-conditioned
+CV estimates remain descriptive post-selection diagnostics rather than an independent estimate of
 future performance.
 
 ### Observed responses versus model outputs { #observed-versus-predicted }
 
-Use `observed_standardized` and `predicted_standardized` with an identity reference, identical
-axis limits and equal scaling. Name the display according to the provenance of the model outputs:
+Use `observed_standardized` and `estimated_standardized` with an identity reference, identical
+axis limits and equal scaling. Use concise titles identifying the assessment and the following
+provenance-aware axis labels:
 
 | Display title | Output axis (before any standardization qualifier) | `prediction_kind` |
 | --- | --- | --- |
 | Observed versus fitted responses | Fitted response | `"fitted"` |
-| Observed versus CV-predicted responses | CV-predicted response | `"fixed_oof"` or `"selection_conditioned_oof"` |
-| Observed versus nested CV-predicted responses | Nested CV-predicted response | `"nested_oof"` |
+| Fixed-model CV assessment | Estimated response | `"fixed_oof"` |
+| Selection-conditioned CV assessment | Estimated response | `"selection_conditioned_oof"` |
+| Nested CV assessment (qualify any fixed data-selected choices) | Estimated response | `"nested_oof"` |
 | Observed versus predicted responses (independent test) | Predicted response | `"external"` |
 
-OOF (out-of-fold) is a technical term covering both ordinary and nested CV predictions; it does
-not imply selection independence. The API provenance identifiers are distinct from display labels.
-Nested CV only assesses selection steps repeated within outer training partitions.
+An estimated response is any model-based response value. A fitted response uses an observation
+from the model's training data; an independent-test prediction excludes it from both fitting and
+selection. OOF (out-of-fold) means exclusion from the corresponding fold fit, not necessarily from
+selection. Nested CV only assesses selection steps repeated within outer training partitions.
+Explain any selection conditioning and repeated-OOF averaging in the accompanying text. The API
+provenance identifiers describe the supplied estimates; they do not certify independence.
 
 ### Residuals versus model outputs { #residuals-versus-predicted }
 
-Use `predicted_standardized` against `residual_standardized` with a zero-residual reference.
+Plot `residual_standardized` against `estimated_standardized` with a zero-residual reference.
 Use the same provenance-specific output-axis labels as above. Patterns can reveal systematic
-structure but do not supply formal uncertainty tests.
+residual structure. Formal uncertainty tests require additional analysis.
 
 ### Standardized RMSE { #standardized-rmse }
 
-`standardized_rmse` compares response-wise prediction error with the observed spread of each
-response. It is not generally equal to the mean fold-local standardized loss used during path
-selection.
+`standardized_rmse` compares response-wise residual magnitude with the observed spread of each
+response. The path-selection loss instead averages fold MSE values based on training-fold response
+scales, so the two quantities generally differ.
 
 ### Response-wise coefficient of determination { #response-r2 }
 
@@ -166,9 +173,9 @@ For response $j$,
 R_j^2=1-\frac{\sum_i (y_{ij}-\hat y_{ij})^2}{\sum_i (y_{ij}-\bar y_j)^2}.
 \end{equation}
 
-Interpretation follows `prediction_kind`: fitted values describe training fit, while CV, nested CV or
-independent-test values describe the supplied predictions. $R_j^2$ alone is not evidence of unbiased
-post-selection performance.
+Interpret $R_j^2$ according to `prediction_kind` and the assessment design. Fitted values
+describe calibration fit; CV and independent-test values describe performance under their
+respective validation protocols.
 
 ::: pipls.inspection.PredictionKind
     options:
@@ -185,11 +192,12 @@ post-selection performance.
 
 ## Observation diagnostics { #observation-diagnostics }
 
-`observation_diagnostics()` returns squared score distance from the fitted training-score center and
-squared X-reconstruction residual from the model's public transform/inverse-transform round trip.
-Large values indicate observations that are distant in fitted score space, poorly reconstructed in
-predictor space, or both. The package supplies no theoretical limits, automatic outlier labels, or
-contribution diagnostics.
+`observation_diagnostics()` returns squared score distance from the fitted training-score
+center and squared X-reconstruction residual from the model's public
+transform/inverse-transform round trip. Large values indicate observations that are distant in
+fitted score space, poorly reconstructed in predictor space, or both. The returned distances
+are descriptive quantities. Theoretical limits, outlier classification, and contribution
+analysis are outside this interface.
 
 ::: pipls.inspection.ObservationDiagnostics
     options:
@@ -203,11 +211,12 @@ contribution diagnostics.
 ## Interpretation and rendering boundary
 
 Fitted factors, scores, loadings, coefficients, biplots, and observation diagnostics describe one
-fitted model. Prediction diagnostics describe the prediction source stated by their provenance.
-None supplies uncertainty intervals, causal interpretation, automatic variable selection, or an
-unbiased post-selection performance estimate.
+fitted model. Prediction diagnostics describe the response estimates according to their stated
+provenance.
+Uncertainty intervals, causal interpretation, variable selection, and independent
+post-selection assessment require additional methods and appropriate study designs.
 
-The caller owns chart composition, scientific coordinates, labels, legends, layout, saving, and
-closing. Predictor and response names may come from ordinary Python sequences or data-frame column
-labels. For spectral plots, retain the physical coordinate in its existing order; Π-PLS does not
-smooth, interpolate, or reorder it.
+Use the numerical results to compose and save figures with your preferred plotting library.
+Predictor and response names may come from ordinary Python sequences or data-frame column
+labels. For spectral plots, use the supplied physical coordinate in its existing order. Apply
+any required spectral preprocessing explicitly.

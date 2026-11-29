@@ -64,6 +64,7 @@ def test_pulp_showcase_manual_selection_and_nested(tmp_path, monkeypatch):
 
     rank_axis = figures["predictor_rank_profile.svg"].axes[0]
     profile = namespace["rank_profile"]
+    assert profile.n_components == selection.n_components
     upper = max(1.0, 1.05 * np.max(profile.mean_cv_mse + profile.std_cv_mse))
     assert rank_axis.get_ylim() == pytest.approx((0.0, upper))
     assert rank_axis.get_ylabel() == "Standardized CV-MSE (±1 SD)"
@@ -87,7 +88,8 @@ def test_pulp_showcase_manual_selection_and_nested(tmp_path, monkeypatch):
         assert surface[int(r) - 1, int(h) - 1] == pytest.approx(mse)
 
     # Check the alternate PDF rendering on existing evidence, without refitting the showcase.
-    namespace["_render_search_domain"](search, output_path=tmp_path / "search_domain.pdf")
+    figure = namespace["plot_search_domain"](search)
+    namespace["_save_figure"](figure, tmp_path / "search_domain.pdf")
     pdf_axis = figures["search_domain.pdf"].axes[0]
     pdf_image = pdf_axis.images[0]
     assert (tmp_path / "search_domain.pdf").is_file()
@@ -98,7 +100,7 @@ def test_pulp_showcase_manual_selection_and_nested(tmp_path, monkeypatch):
     assert pdf_image.get_clim() == image.get_clim()
     np.testing.assert_array_equal(pdf_image.get_cmap().get_bad(), image.get_cmap().get_bad())
 
-    biplot = namespace["biplot_coordinates"](namespace["structure"], components=(0, 1))
+    biplot = namespace["biplot"]
     biplot_axis = figures["biplot.svg"].axes[0]
     np.testing.assert_array_equal(
         biplot_axis.collections[0].get_offsets(), biplot.sample_coordinates
@@ -110,9 +112,9 @@ def test_pulp_showcase_manual_selection_and_nested(tmp_path, monkeypatch):
     )
 
     prediction_axis = figures["observed_vs_predicted.svg"].axes[0]
-    assert prediction_axis.get_ylabel() == "Nested CV-predicted response (standardized)"
+    assert prediction_axis.get_ylabel() == "Estimated response (standardized)"
     assert figures["residuals_vs_predicted.svg"].axes[0].get_xlabel() == (
-        "Nested CV-predicted response (standardized)"
+        "Estimated response (standardized)"
     )
     assert prediction_axis.get_xlim() == prediction_axis.get_ylim()
     assert prediction_axis.get_aspect() == 1.0
@@ -120,3 +122,27 @@ def test_pulp_showcase_manual_selection_and_nested(tmp_path, monkeypatch):
     assert r2_axis.get_ylim()[0] <= 0.0
     assert r2_axis.get_ylim()[1] == 1.0
     assert r2_axis.get_ylabel() == r"Response-wise Nested CV $R^2$"
+
+    for name, diagnostics, x_field, y_field in (
+        ("observed_vs_predicted", namespace["oof_diagnostics"],
+         "observed_standardized", "estimated_standardized"),
+        ("residuals_vs_predicted", namespace["oof_diagnostics"],
+         "estimated_standardized", "residual_standardized"),
+        ("final_fit_observed_vs_predicted", namespace["fitted_diagnostics"],
+         "observed_standardized", "estimated_standardized"),
+    ):
+        axis = figures[f"{name}.svg"].axes[0]
+        artists = {artist.get_label(): artist for artist in axis.collections}
+        for index, response in enumerate(namespace["response_names"]):
+            np.testing.assert_allclose(
+                artists[response].get_offsets(),
+                np.column_stack((getattr(diagnostics, x_field)[:, index],
+                                 getattr(diagnostics, y_field)[:, index])),
+            )
+    assert namespace["fitted_diagnostics"].prediction_kind == "fitted"
+    for name, diagnostics in (
+        ("oof_response_r2", namespace["oof_diagnostics"]),
+        ("final_fit_r2", namespace["fitted_diagnostics"]),
+    ):
+        bars = figures[f"{name}.svg"].axes[0].patches
+        np.testing.assert_allclose([bar.get_height() for bar in bars], diagnostics.response_r2)

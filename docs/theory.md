@@ -1,47 +1,32 @@
 # Π-PLS theory overview
 
-Π-PLS is a multivariate linear-regression method with two structural dimensions. It first retains
-a rank-controlled predictor subspace, then constructs a response subspace under a configured
-selection criterion, and finally diagonalizes the reduced regression map into paired
-predictor-response modes. The package default uses the cross-covariance construction from the
-[peer-reviewed companion publication](citation.md#companion-paper).
+Π-PLS is a multivariate linear regression method that represents the fitted relation through
+paired predictor–response modes. Its construction comprises three stages: a rank-controlled
+predictor projection, response-subspace selection and diagonalization of the reduced regression
+map.
 
 ## Scientific source and package scope
 
-The scientific source for the construction summarized on this page is the
-[peer-reviewed companion publication](citation.md#companion-paper):
-
-> Vishal Agrawal, Fritjof Nilsson, and Stefan B. Lindström, “Panoramic Partial Least Squares
-> (Π-PLS): A transparent and parsimonious multivariate regression model with paired latent
-> directions.” *Computers & Chemical Engineering*, **216**, 109913 (2027).
-> [https://doi.org/10.1016/j.compchemeng.2026.109913](https://doi.org/10.1016/j.compchemeng.2026.109913)
-
-The paper states the fixed mathematical core for centered predictor and response matrices,
-including the cross-covariance response-subspace construction. The package implements that
-peer-reviewed construction as its default and adds ordinary software facilities around it, including
-optional scaling, numerical-rank checks, full thin predictor SVD, cross-validated search,
-immutable result records, and prediction diagnostics. The package also provides one
-least-squares/RRR-inspired response-subspace construction. That alternative is a software extension
-and is not part of the
-[peer-reviewed companion publication](citation.md#companion-paper).
-
-Reference dataset loaders are provided for demonstration purposes. Provenance and analysis are
-covered in the [reference-dataset guide](datasets.md).
+The default cross-covariance construction follows Section 3 of the
+[companion article](citation.md#companion-paper) by Agrawal, Nilsson and Lindström (2027).
+The package also provides a least-squares response-subspace construction as a software extension.
+Centering, optional scaling, numerical-rank checks, model selection and predictive assessment
+support the use of both constructions in regression workflows.
 
 ## Problem setting and structural dimensions {#problem-setting-and-two-rank-controls}
 
-Let $\mathbf{X}\in\mathbb{R}^{n\times p}$ contain column-centered predictors and let
-$\mathbf{Y}\in\mathbb{R}^{n\times q}$ contain column-centered responses, following the paper.
-For the software, these symbols denote the matrices supplied to the mathematical core, which
-may also have been scaled. Original-unit quantities are introduced separately below. Multivariate
-linear regression seeks
-$\mathbf{B}\in\mathbb{R}^{p\times q}$ such that
+Let $n$ be the number of observations, $p$ the number of predictors and $q$ the number of
+responses. Following the [workflow](workflow.md), the measured matrices $\mathbf{X}_\mathrm{u}$
+and $\mathbf{Y}_\mathrm{u}$ are column-centered and optionally scaled to obtain
+$\mathbf{X}\in\mathbb{R}^{n\times p}$ and $\mathbf{Y}\in\mathbb{R}^{n\times q}$, respectively.
+Multivariate linear regression seeks a coefficient matrix $\mathbf{B}\in\mathbb{R}^{p\times q}$
+such that
 
 \begin{equation}
 \mathbf{Y}=\mathbf{X}\mathbf{B}+\mathbf{E}.
 \end{equation}
 
-Π-PLS separates two structural choices:
+Here, $\mathbf{E}$ is the residual matrix. Π-PLS has two structural dimensions:
 
 - the predictor rank $r_\Pi$, which controls the dimension of the retained predictor subspace;
 - the component count $h$, which controls the number of paired predictor-response modes.
@@ -51,12 +36,10 @@ The admissible dimensions satisfy
 \begin{equation}
 1\leq h\leq\min(r_\Pi,q),
 \qquad
-r_\Pi\leq\min(n,p).
+r_\Pi\leq\min(n-1,p).
 \end{equation}
 
-For a centered estimator fit, the effective sample-space bound becomes
-$r_\Pi\leq\min(n-1,p)$. The implementation also requires $r_\Pi$ not to exceed the verified numerical
-rank of the preprocessed predictor matrix.
+The estimator further limits $r_\Pi$ to the verified numerical rank of $\mathbf{X}$.
 
 ## Canonical terminology {#canonical-terminology}
 
@@ -82,22 +65,8 @@ The package uses the following terms for the fixed Π-PLS construction:
 | `rank_selection` | search rule configuring the retained predictor-subspace dimension |
 | `n_components` | number of paired latent modes $h$ |
 
-The word *direction* is the mathematical term for columns of $\mathbf{P}$ and
-$\mathbf{Q}$. `PiPLSDecomposition` exposes these arrays as `predictor_directions` and
-`response_directions`. The estimator retains the standard PLS-style names `x_rotations_` and
-`y_rotations_`.
-
-The paper also calls these directions loadings (Algorithm 1). In the software they are distinct
-from `x_loadings_` and `y_loadings_`, which are least-squares reconstruction loadings for the
-centered or centered-and-scaled training blocks.
-For response-side factor displays, the package stores response-by-mode weighted directions
-$\mathbf{Q}\mathbf{D}$, where column $k$ is $D_kQ_{:k}$. This is the transpose of the paper’s
-mode-by-response representation $\mathbf{D}\mathbf{Q}^{\mathsf T}$.
-
-The API word “component” is retained because it is familiar in regression software. In Π-PLS,
-`n_components` counts paired latent modes. `predictor_rank_` is the realized retained
-observed-subspace dimension (`predictor_rank` in integer-rank selection evidence). Reserve
-*predictor signal rank* for synthetic settings where the noiseless generating rank is known.
+`PiPLSDecomposition` exposes $\mathbf{P}$ and $\mathbf{Q}$ as `predictor_directions` and
+`response_directions`; the estimator exposes them as `x_rotations_` and `y_rotations_`.
 
 ## 1. Rank-controlled predictor projection {#rank-controlled-predictor-projection}
 
@@ -136,15 +105,14 @@ where $\mathbf{Z}=\mathbf{X}\boldsymbol{\Pi}\in\mathbb{R}^{n\times r_\Pi}$ conta
 
 ## 2. Response projection and latent regression {#response-subspace-selection}
 
-After fixing the retained predictor representation $\mathbf{Z}=\mathbf{X}\boldsymbol{\Pi}$, the
-package supports two criteria for selecting an $h$-dimensional orthonormal response basis
-$\mathbf{C}\in\mathbb{R}^{q\times h}$. Both choices feed the same later least-squares coupling
-and diagonalization. They differ only in how the intermediate response subspace is chosen.
+For the retained predictor scores $\mathbf{Z}$, choose an orthonormal response basis
+$\mathbf{C}\in\mathbb{R}^{q\times h}$. The package offers two selection criteria, followed in
+both cases by the same least-squares coupling and diagonalization.
 
 ### 2.1 Cross-covariance selection
 
-The [peer-reviewed companion publication](citation.md#companion-paper) uses the cross-covariance
-construction, which is also the package default (`response_subspace="cross_covariance"`). Define
+The published construction is the package default (`response_subspace="cross_covariance"`).
+Define the predictor–response cross-product matrix
 
 \begin{equation}
 \boldsymbol{\Sigma}_{\mathrm{ZY}}=\mathbf{Z}^{\mathsf T}\mathbf{Y}\in\mathbb{R}^{r_\Pi\times q}.
@@ -165,15 +133,14 @@ and its solution is obtained through an SVD as
 \mathbf{C}_{\mathrm{cov}}=\mathbf{V}_{\mathrm{cov}}(:,1:h),\qquad \boldsymbol{\Sigma}_{\mathrm{ZY}}=\mathbf{U}_{\mathrm{cov}}\mathbf{S}_{\mathrm{cov}}\mathbf{V}_{\mathrm{cov}}^{\mathsf T}.
 \end{equation}
 
-Thus the default policy selects the response subspace with the largest retained squared
-cross-covariance with $\mathbf{Z}$. Individual basis vectors need not be unique when singular values are repeated. If a repeated
-singular value straddles the truncation boundary, even the maximizing retained subspace need
-not be unique.
+The selected subspace maximizes the retained squared cross-covariance with $\mathbf{Z}$,
+up to the common covariance normalization factor. Repeated singular values allow alternative
+orthonormal bases; a tie at the truncation boundary also allows alternative maximizing subspaces.
 
 ### 2.2 Least-squares selection
 
-The alternative `response_subspace="least_squares"` chooses the response subspace jointly with a
-rank-$h$ reduced regression map by solving
+The software extension `response_subspace="least_squares"` chooses the response subspace
+jointly with a regression map of rank at most $h$ by solving
 
 \begin{equation}
 (\mathbf{C}_{\mathrm{LS}},\mathbf{W}_{\mathrm{LS}})
@@ -205,10 +172,8 @@ predictor-score column space. Eliminating $\mathbf{W}$ gives the equivalent resp
 \right).
 \end{equation}
 
-This is the rank-$h$ reduced-rank-regression response subspace for regression of $\mathbf{Y}$ on
-the fixed retained predictor coordinates $\mathbf{Z}$. Consequently, for the same fixed
-$(h,r_\Pi)$, the least-squares policy minimizes the training Frobenius residual over admissible
-maps of rank at most $h$.
+For fixed $(h,r_\Pi)$, this reduced-rank regression criterion minimizes the training residual
+Frobenius norm over maps of rank at most $h$ from $\mathbf{Z}$ to $\mathbf{Y}$.
 
 With a reduced QR factorization
 
@@ -224,17 +189,11 @@ we have $\mathbf{P}_{\mathbf{Z}} = \mathbf{Q}_{\mathbf{Z}}\mathbf{Q}_{\mathbf{Z}
 \mathbf{Y}^{\mathsf T}\mathbf{P}_{\mathbf{Z}}\mathbf{Y}
 =
 (\mathbf{Q}_{\mathbf{Z}}^{\mathsf T}\mathbf{Y})^{\mathsf T}
-(\mathbf{Q}_{\mathbf{Z}}^{\mathsf T}\mathbf{Y}),
+(\mathbf{Q}_{\mathbf{Z}}^{\mathsf T}\mathbf{Y}).
 \end{equation}
 
 The columns of $\mathbf{C}_{\mathrm{LS}}$ are thus the leading right singular directions of
 $\mathbf{Q}_{\mathbf{Z}}^{\mathsf T}\mathbf{Y}$.
-
-> **Software-extension boundary.** The least-squares response-subspace construction is implemented
-> for programming users but is not part of the
-> [peer-reviewed companion publication](citation.md#companion-paper).
-> Manuscript-aligned analyses use `response_subspace="cross_covariance"`.
-
 
 ### 2.3 Least-squares coupling in the selected response subspace {#3-least-squares-coupling-in-the-selected-response-subspace}
 
@@ -250,7 +209,7 @@ where $\mathbf{W}\in\mathbb{R}^{r_\Pi\times h}$. The minimum-norm least-squares 
 \mathbf{W}=\mathbf{Z}^{+}\mathbf{Y}\mathbf{C}.
 \end{equation}
 
-Before diagonalization, the regression map in the centered coordinates is
+Before diagonalization, the regression map in the centered and optionally scaled coordinates is
 
 \begin{equation}
 \mathbf{B}_{\mathrm{cs}}=\boldsymbol{\Pi}\mathbf{W}\mathbf{C}^{\mathsf T},
@@ -262,7 +221,7 @@ and the fitted responses are
 \widehat{\mathbf{Y}}=\mathbf{X}\mathbf{B}_{\mathrm{cs}}=\mathbf{Z}\mathbf{W}\mathbf{C}^{\mathsf T}.
 \end{equation}
 
-The implementation uses a least-squares solver rather than forming an explicit inverse.
+The implementation computes this solution with a least-squares solver.
 
 ## 3. Diagonal latent coupling {#diagonal-latent-coupling}
 
@@ -299,12 +258,12 @@ and the reduced regression relation becomes
 \mathbf{E}_\Pi=\mathbf{E}''\mathbf{N}.
 \end{equation}
 
-The orthogonal residual rotation preserves the Frobenius norm and covariance eigenvalues, but
-not generally the covariance matrix itself.
+The orthogonal rotation preserves the residual Frobenius norm and covariance eigenvalues.
+The residual covariance matrix is expressed in the rotated response coordinates and generally changes.
 
-The predictor score vector $\mathbf{X}\mathbf{P}_{:k}$ is coupled only to the response score
-vector $\mathbf{Y}\mathbf{Q}_{:k}$, with dilation $D_k$. This is the one-to-one, mode-wise interpretation
-central to Π-PLS.
+In the fitted relation, predictor score vector $\mathbf{X}P_{:k}$ maps to response mode $k$
+with dilation $D_k$. Each paired mode can thus be interpreted separately; the observed response
+scores $\mathbf{Y}Q_{:k}$ also contain residual variation.
 
 The equivalent regression-map factorizations are
 
@@ -324,14 +283,14 @@ For new predictors in the same core coordinates $\mathbf{X}_{\mathrm{new}}$,
 
 ## Prediction in original units {#prediction-in-original-units}
 
-Let $\mathbf{X}_{\mathrm{orig}}$ and $\mathbf{Y}_{\mathrm{orig}}$ denote the original predictor
-and response matrices, and let $\boldsymbol{\mu}_{\mathrm{X}}$ and $\boldsymbol{\mu}_{\mathrm{Y}}$
-be row vectors of training means. The fitted scale vectors $\mathbf{s}_{\mathrm{X}}$ and
-$\mathbf{s}_{\mathrm{Y}}$ normally contain sample standard deviations (unit scales for constant columns),
-or ones if scaling of the corresponding block is disabled. For example,
+Let $\mathbf{X}_\mathrm{u}$ and $\mathbf{Y}_\mathrm{u}$ denote the measured predictor and response
+matrices, and let $\boldsymbol{\mu}_{\mathrm{X}}$ and $\boldsymbol{\mu}_{\mathrm{Y}}$ be row vectors
+of training means. The scale vectors $\mathbf{s}_{\mathrm{X}}$ and $\mathbf{s}_{\mathrm{Y}}$
+contain training sample standard deviations when scaling is enabled, with unit scales for constant
+columns. Disabling scaling gives unit scales for the entire corresponding block. For example,
 
 \begin{equation}
-\mathbf{X}=(\mathbf{X}_{\mathrm{orig}}-\mathbf{1}\boldsymbol{\mu}_{\mathrm{X}})
+\mathbf{X}=(\mathbf{X}_\mathrm{u}-\mathbf{1}\boldsymbol{\mu}_{\mathrm{X}})
 \operatorname{diag}(\mathbf{s}_{\mathrm{X}})^{-1}.
 \end{equation}
 
@@ -339,24 +298,24 @@ The response transformation is analogous. The equivalent original-unit regressio
 and intercept are
 
 \begin{equation}
-\mathbf{B}_{\mathrm{orig}}=
+\mathbf{B}_\mathrm{u}=
 \operatorname{diag}(\mathbf{s}_{\mathrm{X}})^{-1}
 \mathbf{B}_{\mathrm{cs}}\operatorname{diag}(\mathbf{s}_{\mathrm{Y}}),
 \qquad
-\mathbf{b}_0=\boldsymbol{\mu}_{\mathrm{Y}}-\boldsymbol{\mu}_{\mathrm{X}}\mathbf{B}_{\mathrm{orig}}.
+\mathbf{b}_0=\boldsymbol{\mu}_{\mathrm{Y}}-\boldsymbol{\mu}_{\mathrm{X}}\mathbf{B}_\mathrm{u}.
 \end{equation}
 
 For new predictors in original units, prediction is therefore
 
 \begin{equation}
-\widehat{\mathbf{Y}}_{\mathrm{orig,new}}=
-\mathbf{X}_{\mathrm{orig,new}}\mathbf{B}_{\mathrm{orig}}+\mathbf{1}\mathbf{b}_0.
+\widehat{\mathbf{Y}}_{\mathrm{u,new}}=
+\mathbf{X}_{\mathrm{u,new}}\mathbf{B}_\mathrm{u}+\mathbf{1}\mathbf{b}_0.
 \end{equation}
 
 | Mathematical quantity | Fitted `PiPLSRegression` attribute |
 |---|---|
 | $\mathbf{B}_{\mathrm{cs}}$ | `decomposition_.standardized_regression_map` |
-| $\mathbf{B}_{\mathrm{orig}}^{\mathsf T}$ | `coef_` |
+| $\mathbf{B}_\mathrm{u}^{\mathsf T}$ | `coef_` |
 | $\mathbf{b}_0$ (stored as a vector) | `intercept_` |
 | $\mathbf{P}$ and $\mathbf{Q}$ | `x_rotations_` and `y_rotations_` |
 | Diagonal of $\mathbf{D}$ | `decomposition_.dilation` |
@@ -368,26 +327,23 @@ preceding pipeline transformations. See the [estimator reference](api/regression
 
 ## Why the method is called panoramic {#why-the-method-is-panoramic}
 
-Standard deflation-based PLS algorithms construct successive components while removing previously
-modelled predictor variation. Π-PLS instead fixes one rank-controlled predictor representation
-$\mathbf{Z}=\mathbf{X}\boldsymbol{\Pi}$ and derives all $h$ coupled modes from that undeflated retained
-space through closed-form matrix decompositions. The retained predictor space therefore remains
-available as a whole during response-subspace selection and regression; in this sense, the view is
-panoramic.
+Π-PLS allows the retained predictor subspace to be broader than the final paired latent space
+($r_\Pi>h$). It derives all $h$ modes from the same undeflated predictor scores
+$\mathbf{Z}=\mathbf{X}\boldsymbol{\Pi}$ through matrix decompositions. The full retained subspace
+remains available during response selection and regression, giving the method its panoramic view.
 
 ## Structural dimensions and model size {#interpretation-of-the-ranks}
 
-The two structural dimensions control different forms of complexity.
+The predictor rank $r_\Pi$ determines which predictor variation is available to the regression.
+A sufficiently broad predictor subspace helps retain response-relevant variation. Once predictor
+directions are discarded, increasing $h$ cannot recover them. The subsequent response projection
+and least-squares coupling determine how strongly the retained directions contribute to the fitted
+relation.
 
-The predictor rank $r_\Pi$ determines which predictor variation remains available to the model. If
-$r_\Pi$ is too small, response-relevant variation can be discarded irreversibly. Retaining more
-predictor directions does not force all of them to contribute strongly, because the response
-subspace and latent least-squares map are estimated afterward.
-
-The component count $h$ bounds the rank and controls the interpretive complexity of the diagonal
-predictor-response coupling: $\operatorname{rank}(\mathbf{B}_{\mathrm{cs}})=\operatorname{rank}(\mathbf{D})\leq h$,
-with equality when all retained dilations are positive. Increasing $h$ adds paired modes, but it
-cannot recover predictor directions excluded by $r_\Pi$ and cannot exceed the number of responses.
+The component count $h$ determines the number of paired modes and bounds the rank of the fitted
+map: $\operatorname{rank}(\mathbf{B}_{\mathrm{cs}})=\operatorname{rank}(\mathbf{D})\leq h$,
+with equality when all retained dilations are positive. The retained predictor rank and the number
+of responses bound the admissible component count.
 
 After $\boldsymbol{\Pi}$ has been fixed, the fitted representation is described by $\mathbf{M}$,
 $\mathbf{D}$, and $\mathbf{Q}$. These contain $r_\Pi h$, $h$, and $qh$ entries. The orthonormality
@@ -398,9 +354,9 @@ nominal parameter dimension is
 \boxed{(r_\Pi+q-h)h}.
 \end{equation}
 
-This is the dimension of the generic rank-$h$ regression map conditional on the retained basis,
-not a statistical effective degrees-of-freedom estimate for the full fitting and selection procedure.
-
+This counts the parameters of a generic rank-$h$ regression map conditional on the retained basis.
+Statistical effective degrees of freedom for the full fitting and selection procedure are a separate
+quantity.
 
 ## Relationships to established methods {#relationships-to-established-methods}
 
@@ -412,13 +368,10 @@ fit in the core coordinates (Remark 3.1 of the companion paper).
 
 ### Canonical correlation analysis {#canonical-correlation-analysis}
 
-Like Π-PLS, CCA also constructs paired predictor and response variates with a diagonal
-association structure, but classical CCA maximizes normalized correlation after within-block whitening. The default
-Π-PLS response policy instead uses an unwhitened cross-covariance criterion inside the retained
-predictor representation, while the optional least-squares policy uses the fitted-response
-least-squares criterion described above. Both policies then form the same diagonal paired-mode
-representation. The structural analogy to CCA therefore concerns the final paired relation, not an
-identity of objectives.
+CCA constructs paired predictor and response variates by maximizing correlation after within-block
+whitening. Π-PLS shares the diagonal pairing structure. It selects an intermediate response
+subspace by unwhitened cross-covariance or least squares, then obtains the paired directions by
+diagonalizing the latent regression map.
 
 ### Reduced-rank regression {#reduced-rank-regression}
 
@@ -433,35 +386,25 @@ least-squares coupling and diagonalization stages.
 
 ### PLS and PLS-SVD {#pls-and-pls-svd}
 
-Standard multicomponent PLS is commonly constructed through iterative covariance-guided extraction
-and deflation. Π-PLS instead fixes one retained predictor space and then selects a response
-subspace before fitting and diagonalizing the reduced least-squares map. Under the publication
-default, response-subspace selection is itself cross-covariance-driven; under the optional
-least-squares policy, it is RRR-inspired.
+Standard multicomponent PLS commonly uses successive covariance-guided component extraction
+and deflation. Π-PLS uses a fixed retained predictor subspace and derives its paired modes by
+diagonalizing the reduced least-squares map.
 
-PLS-SVD derives predictor and response directions directly from a cross-covariance operator. Under
-the default Π-PLS policy, $\mathbf{Z}^{\mathsf T}\mathbf{Y}$ selects only the intermediate response
-subspace after $\mathbf{Z}=\mathbf{X}\boldsymbol{\Pi}$ has already been determined from predictor
-singular structure. Under the least-squares policy, that intermediate subspace is instead selected
-from the predictable response variation in $\operatorname{col}(\mathbf{Z})$. In both cases, the
-final $\mathbf{P}$ and $\mathbf{Q}$ arise only after the common least-squares map $\mathbf{W}$ is
-estimated and diagonalized.
+PLS-SVD derives both sets of directions directly from predictor–response cross-covariance.
+The default Π-PLS construction uses $\mathbf{Z}^{\mathsf T}\mathbf{Y}$ to select the intermediate
+response subspace after predictor projection. The final directions $\mathbf{P}$ and $\mathbf{Q}$
+then follow from the SVD of the latent regression map $\mathbf{W}$.
 
 ## Selection, validation, and synthetic-data boundaries {#selection-validation-and-synthetic-data-boundaries}
 
-The equations above define one fixed $(h,r_\Pi)$ model under one configured response-subspace
-policy. `PiPLSSearchCV` is a package-level facility for evaluating admissible fixed models under
-fold-local preprocessing, using response-standardized CV-MSE by default. It searches component
-count and predictor rank; it does not automatically compare response-subspace policies. A controlled
-programming-user comparison therefore uses two estimator templates with the same materialized CV
-splits. Its search policies and the practical real-data workflows documented elsewhere are not
-redefined by this theory page and need not duplicate the manuscript’s experimental choices.
+The equations above define a model for prescribed $(h,r_\Pi)$ and a chosen response-subspace
+criterion. `PiPLSSearchCV` evaluates candidate structural dimensions with preprocessing fitted
+within each training fold, using response-standardized CV-MSE by default. Compare the two
+response-subspace criteria using separate searches on identical CV splits. See
+[Path and selection](path_selection.md) and [OOF diagnostics](oof_diagnostics.md) for model selection
+and predictive assessment, and the [Pulp tutorial](tutorials/pulp.md#retrieve-selection-evidence)
+for a practical workflow.
 
-`make_synthetic_data()` provides the package's deterministic synthetic-data utility and implements
-the [companion publication’s](citation.md#companion-paper) Gaussian latent data-generating model
-directly. See [Datasets and generators](api/datasets.md#synthetic-generator) for the exact
-distribution and generator contract, and [Reference datasets](datasets.md) for packaged data.
-
-The [Pulp tutorial’s conditional-rank selection section](tutorials/pulp.md#retrieve-selection-evidence)
-and [Path and selection](path_selection.md) define the package’s general path-construction,
-validation, and selection contracts.
+`make_synthetic_data()` implements the Gaussian latent data-generating model in Section 4.1 of the
+companion article. See [Datasets and generators](api/datasets.md#synthetic-generator) for the
+generator and [Reference datasets](datasets.md) for packaged data.

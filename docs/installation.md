@@ -35,6 +35,7 @@ joblib `>=1.2,<2`. See the [compatibility policy](compatibility.md) for the main
 ranges and supported platforms.
 
 Continue with the [quick start](tutorials/quick_start.md) to load an included dataset, select a
-model, and obtain predictions. Contributors should instead follow the editable development setup in
+model, and inspect fitted responses. For the overall modeling process, see
+[The Π-PLS workflow](workflow.md). Contributors should instead follow the editable development setup in
 the repository's
 [`CONTRIBUTING.md`](https://github.com/stefanlindstroem/pipls/blob/main/CONTRIBUTING.md).

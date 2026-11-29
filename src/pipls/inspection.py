@@ -25,9 +25,10 @@ PredictionKind: TypeAlias = Literal[
 ]
 """Provenance label attached to prediction diagnostics.
 
-Display fitted values as fitted responses, ordinary OOF predictions as CV-predicted
-responses, nested OOF predictions as nested CV-predicted responses, and external
-test predictions as predicted responses. OOF does not imply selection independence.
+Display fitted values as fitted responses, OOF values as estimated responses,
+and independent-test values as predicted responses. Identify the CV protocol and
+any selection conditioning separately. OOF does not imply selection independence.
+The label is supplied by the caller, not a certification of independence.
 """
 
 
@@ -338,22 +339,22 @@ class PiPLSDisplayFactors:
 
 @dataclass(frozen=True)
 class PredictionDiagnostics:
-    r"""Immutable standardized prediction and residual diagnostics.
+    r"""Immutable diagnostics of response estimates and residuals.
 
     All response matrices are two-dimensional, including single-response input.
     Centers and sample standard deviations are estimated from ``observed`` and
-    applied unchanged to ``predicted``. Diagnostic arrays are derived once from
+    applied unchanged to ``estimated``. Diagnostic arrays are derived once from
     the supplied observed responses and model outputs and stored read-only.
 
     Attributes
     ----------
-    observed, predicted, residual : ndarray of shape (n_samples, n_targets)
-        Responses on their original scale, with residual defined as observed minus
-        predicted.
+    observed, estimated, residual : ndarray of shape (n_samples, n_targets)
+        Observed responses and model-based estimates in original units, with residual
+        defined as observed minus estimated.
     observed_standardized : ndarray of shape (n_samples, n_targets)
         Standardized observed responses.
-    predicted_standardized : ndarray of shape (n_samples, n_targets)
-        Standardized model outputs (fitted or predicted, according to provenance).
+    estimated_standardized : ndarray of shape (n_samples, n_targets)
+        Standardized response estimates, according to provenance.
     residual_standardized : ndarray of shape (n_samples, n_targets)
         Standardized residuals.
     response_centers, response_scales : ndarray of shape (n_targets,)
@@ -362,17 +363,17 @@ class PredictionDiagnostics:
     standardized_rmse : ndarray of shape (n_targets,)
         Response-wise root mean squared standardized residual.
     response_r2 : ndarray of shape (n_targets,)
-        Response-wise coefficient of determination for the supplied predictions.
+        Response-wise coefficient of determination for the supplied estimates.
     prediction_kind : PredictionKind
-        Explicit provenance of the supplied predictions.
+        Explicit provenance of the supplied estimates.
     """
 
     observed: FloatArray
-    predicted: FloatArray
+    estimated: FloatArray
     prediction_kind: PredictionKind
     residual: FloatArray = field(init=False)
     observed_standardized: FloatArray = field(init=False)
-    predicted_standardized: FloatArray = field(init=False)
+    estimated_standardized: FloatArray = field(init=False)
     residual_standardized: FloatArray = field(init=False)
     response_centers: FloatArray = field(init=False)
     response_scales: FloatArray = field(init=False)
@@ -381,15 +382,15 @@ class PredictionDiagnostics:
 
     def __post_init__(self) -> None:
         observed = _read_only_float_array(self.observed, name="observed", ndim=2)
-        predicted = _read_only_float_array(self.predicted, name="predicted", ndim=2)
+        estimated = _read_only_float_array(self.estimated, name="estimated", ndim=2)
         prediction_kind = self.prediction_kind
 
         if observed.shape[0] < 2 or observed.shape[1] == 0:
             raise ValueError(
                 "Prediction diagnostics require at least two observations and one response."
             )
-        if predicted.shape != observed.shape:
-            raise ValueError("predicted must have the same shape as observed.")
+        if estimated.shape != observed.shape:
+            raise ValueError("estimated must have the same shape as observed.")
 
         response_centers = _safe_column_mean(observed, name="response_centers")
         response_scales = _safe_sample_scales(
@@ -404,7 +405,7 @@ class PredictionDiagnostics:
                 f"observed contains constant response columns at indices: {columns}."
             )
 
-        residual = _finite_difference(observed, predicted, name="residual")
+        residual = _finite_difference(observed, estimated, name="residual")
         observed_standardized = _finite_divide(
             _finite_difference(
                 observed,
@@ -414,14 +415,14 @@ class PredictionDiagnostics:
             response_scales[None, :],
             name="observed_standardized",
         )
-        predicted_standardized = _finite_divide(
+        estimated_standardized = _finite_divide(
             _finite_difference(
-                predicted,
+                estimated,
                 response_centers[None, :],
-                name="centered predicted responses",
+                name="centered estimated responses",
             ),
             response_scales[None, :],
-            name="predicted_standardized",
+            name="estimated_standardized",
         )
         residual_standardized = _finite_divide(
             residual,
@@ -440,7 +441,7 @@ class PredictionDiagnostics:
         for values in (
             residual,
             observed_standardized,
-            predicted_standardized,
+            estimated_standardized,
             residual_standardized,
             response_centers,
             response_scales,
@@ -450,11 +451,11 @@ class PredictionDiagnostics:
             values.setflags(write=False)
 
         object.__setattr__(self, "observed", observed)
-        object.__setattr__(self, "predicted", predicted)
+        object.__setattr__(self, "estimated", estimated)
         object.__setattr__(self, "prediction_kind", prediction_kind)
         object.__setattr__(self, "residual", residual)
         object.__setattr__(self, "observed_standardized", observed_standardized)
-        object.__setattr__(self, "predicted_standardized", predicted_standardized)
+        object.__setattr__(self, "estimated_standardized", estimated_standardized)
         object.__setattr__(self, "residual_standardized", residual_standardized)
         object.__setattr__(self, "response_centers", response_centers)
         object.__setattr__(self, "response_scales", response_scales)
@@ -464,7 +465,7 @@ class PredictionDiagnostics:
     def __reduce__(self) -> tuple[type[PredictionDiagnostics], tuple[object, ...]]:
         """Reconstruct so unpickled arrays remain read-only."""
 
-        return type(self), (self.observed, self.predicted, self.prediction_kind)
+        return type(self), (self.observed, self.estimated, self.prediction_kind)
 
 
 def biplot_coordinates(
@@ -792,18 +793,18 @@ def prediction_diagnostics(
     *,
     prediction_kind: PredictionKind,
 ) -> PredictionDiagnostics:
-    r"""Return standardized observed, predicted, and residual diagnostics.
+    r"""Return standardized observed, estimated, and residual diagnostics.
 
-    Residuals use observed minus predicted. Response centers and scales are
+    Residuals use observed minus estimated. Response centers and scales are
     calculated from the observed responses. Scales are sample standard deviations
-    with ``ddof=1`` and are applied unchanged to predictions.
+    with ``ddof=1`` and are applied unchanged to the response estimates.
 
     Parameters
     ----------
     y_true, y_pred : array-like of shape (n_samples,) or (n_samples, n_targets)
-        Aligned observed responses and model outputs (fitted or predicted).
+        Aligned observed responses and model-based response estimates.
     prediction_kind : PredictionKind
-        Explicit provenance label for the predictions.
+        Explicit provenance label for the response estimates.
 
     Returns
     -------
@@ -817,15 +818,15 @@ def prediction_diagnostics(
         raise ValueError(f"prediction_kind must be one of {choices}.")
 
     observed = _as_2d_targets(y_true, name="y_true")
-    predicted = _as_2d_targets(y_pred, name="y_pred")
-    if observed.shape != predicted.shape:
+    estimated = _as_2d_targets(y_pred, name="y_pred")
+    if observed.shape != estimated.shape:
         raise ValueError(
             "y_true and y_pred must have identical shapes after response normalization: "
-            f"got {observed.shape} and {predicted.shape}."
+            f"got {observed.shape} and {estimated.shape}."
         )
     return PredictionDiagnostics(
         observed=observed,
-        predicted=predicted,
+        estimated=estimated,
         prediction_kind=prediction_kind,
     )
 

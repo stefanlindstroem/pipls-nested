@@ -67,6 +67,38 @@ fitted attribute `predictor_rank_` and evidence field `predictor_rank` denote th
 predictor-subspace dimension $r_\Pi$, matching the published paper; `rank_selection` configures
 the rule. Reserve “predictor signal rank” for synthetic truth where the noiseless generating rank is known.
 
+### Response estimates and prediction
+
+Use **estimated response** for a model-based value $\hat y$ when its provenance is generic
+or includes several kinds of evaluation. Distinguish the following cases in scientific prose,
+docstrings, comments and figures:
+
+- **Fitted response:** evaluated on an observation used to fit that model.
+- **Predicted response:** evaluated on a new observation; use independent-test prediction only
+  when the observation was also excluded from data-dependent model selection.
+- **Out-of-fold (OOF) estimate:** evaluated on an observation excluded from the corresponding
+  fold fit. CV prediction is defensible when explicitly qualified by its CV provenance;
+  out-of-fold status alone does not establish selection independence. Distinguish ordinary,
+  selection-conditioned and nested CV, and state which selection steps were repeated.
+  Averages of repeated OOF estimates are not predictions from the final fitted model.
+
+Use estimated response for CV diagnostic axes and identify the assessment in the title. Use
+fitted response for calibration axes and predicted response for independent-test axes. Keep
+figure titles concise; explain averaging and selection provenance in the accompanying text.
+Standalone reports must still identify selection-conditioned assessment. Do not call a
+calibration residual a prediction error or imply independent predictive evidence from same-data
+selection. Reserve claims of independent predictive assessment for a design excluding the
+assessed observations from all data-dependent choices (see [0165](0165-selection-evidence-and-oof-diagnostic-boundary.md)).
+
+Retain established scikit-learn-compatible names (`predict()`, `y_pred`) and the existing
+`PredictionDiagnostics`, `prediction_diagnostics()`, `prediction_kind`, `FoldResult.predictions`
+and `OOFReport.oof_predictions` interfaces. These technical names do not certify independence.
+General descriptions of prediction as a modeling objective and predictor terminology remain
+unchanged, as do bibliographic titles and existing artifact names. The display convention is
+summarized in [Model inspection](../model_inspection.md#prediction-diagnostics).
+
+### Manuscript terminology
+
 Recommended manuscript edits are:
 
 - call $P$ and $Q$ predictor and response directions, or orthonormal basis matrices, rather than
@@ -89,5 +121,5 @@ change records need not be rewritten solely to modernize spelling.
 - Predictor and response directions remain clearly distinct from reconstruction loadings.
 - Public Python identifiers remain unchanged.
 - Manuscript terminology improvements are explicit rather than silently weakened in package prose.
-- No estimator, search, validation, synthetic, benchmark, example, rendering, or real-data behavior
-  changes.
+- No numerical behavior or public identifiers change; diagnostic display terminology is aligned
+  with response provenance.

@@ -23,7 +23,6 @@ matplotlib.use("Agg")
 matplotlib.rcParams["svg.hashsalt"] = "pipls-pulp-tutorial"
 import matplotlib.pyplot as plt  # noqa: E402
 import numpy as np  # noqa: E402
-from _support.metric_plotting import response_r2_ylim  # noqa: E402
 from matplotlib.axes import Axes  # noqa: E402
 from matplotlib.figure import Figure  # noqa: E402
 from sklearn.model_selection import RepeatedKFold  # noqa: E402
@@ -31,10 +30,7 @@ from sklearn.model_selection import RepeatedKFold  # noqa: E402
 from pipls import PiPLSSearchCV  # noqa: E402
 from pipls.component_path import Selection  # noqa: E402
 from pipls.datasets import PiPLSDataset  # noqa: E402
-from pipls.inspection import (  # noqa: E402
-    PredictionDiagnostics,
-    prediction_diagnostics,
-)
+from pipls.inspection import PredictionDiagnostics  # noqa: E402
 from pipls.selection import EPVRank  # noqa: E402
 from pipls.validation import OOFReport  # noqa: E402
 
@@ -48,7 +44,6 @@ FIGURE_FILENAMES = (
     "conditioned_component_path.svg",
     "epv_search_domain.svg",
     "component_path.svg",
-    "selected_component_path.svg",
     "predictor_rank_profile.svg",
     "biplot.svg",
     "predictor_directions.svg",
@@ -244,141 +239,6 @@ def _render_conditioned_component_path(
     _save_svg(figure, output_path)
 
 
-def _render_residuals_vs_predicted(
-    diagnostics: PredictionDiagnostics,
-    *,
-    response_names: tuple[str, ...],
-    output_path: Path,
-) -> None:
-    # --8<-- [start:render-pulp-residuals-vs-predicted]
-    figure, axis = _figure(figsize=(6.4, 5.0))
-    for response, response_name in enumerate(response_names):
-        axis.scatter(
-            diagnostics.predicted_standardized[:, response],
-            diagnostics.residual_standardized[:, response],
-            label=response_name,
-            alpha=0.75,
-        )
-    predicted = diagnostics.predicted_standardized
-    residual = diagnostics.residual_standardized
-    predicted_span = float(predicted.max() - predicted.min())
-    residual_span = float(residual.max() - residual.min())
-    axis.set_xlim(
-        float(predicted.min())
-        - (0.05 * predicted_span if predicted_span > 0.0 else 1.0),
-        float(predicted.max())
-        + (0.05 * predicted_span if predicted_span > 0.0 else 1.0),
-    )
-    axis.set_ylim(
-        float(residual.min())
-        - (0.05 * residual_span if residual_span > 0.0 else 1.0),
-        float(residual.max())
-        + (0.05 * residual_span if residual_span > 0.0 else 1.0),
-    )
-    axis.axhline(0.0, linewidth=1.0, linestyle="--", color="0.35")
-    axis.set_xlabel("Nested CV-predicted response (standardized)")
-    axis.set_ylabel("Standardized residual")
-    axis.set_title(
-        r"Pulp $\Pi$-PLS — Nested CV predictions"
-        "\nAveraged OOF; component count chosen on all data"
-    )
-    axis.legend(title="Response", fontsize="small", ncols=2)
-    # --8<-- [end:render-pulp-residuals-vs-predicted]
-    _save_svg(figure, output_path)
-
-
-def _render_final_fit_observed_vs_predicted(
-    diagnostics: PredictionDiagnostics,
-    *,
-    response_names: tuple[str, ...],
-    output_path: Path,
-) -> None:
-    figure, axis = _figure(figsize=(6.2, 6.2))
-    for response, response_name in enumerate(response_names):
-        axis.scatter(
-            diagnostics.observed_standardized[:, response],
-            diagnostics.predicted_standardized[:, response],
-            label=response_name,
-            alpha=0.7,
-        )
-
-    limits_source = np.concatenate(
-        [
-            diagnostics.observed_standardized.ravel(),
-            diagnostics.predicted_standardized.ravel(),
-        ]
-    )
-    lower = float(limits_source.min())
-    upper = float(limits_source.max())
-    margin = 0.05 * (upper - lower) if upper > lower else 1.0
-    limits = (lower - margin, upper + margin)
-    axis.plot(limits, limits, linewidth=1.0, linestyle="--", color="0.35")
-    axis.set_xlim(limits)
-    axis.set_ylim(limits)
-    axis.set_aspect("equal", adjustable="box")
-    axis.set_xlabel("Observed response (standardized)")
-    axis.set_ylabel("Fitted response (standardized)")
-    axis.set_title(r"Final $\Pi$-PLS fit: observed versus fitted")
-    axis.legend(title="Response", fontsize="small", ncols=2)
-    axis.grid(alpha=0.2)
-    _save_svg(figure, output_path)
-
-
-def _render_final_fit_r2(
-    diagnostics: PredictionDiagnostics,
-    *,
-    response_names: tuple[str, ...],
-    output_path: Path,
-) -> None:
-    positions = np.arange(len(response_names))
-    figure, axis = _figure(figsize=(8.2, 4.8))
-    axis.bar(positions, diagnostics.response_r2)
-    axis.axhline(0.0, linewidth=0.8, color="0.35")
-    axis.set_xticks(positions)
-    axis.set_xticklabels(response_names, rotation=45, ha="right")
-    axis.set_xlabel("Response")
-    axis.set_ylabel(r"Fitted $R^2$")
-    axis.set_title(r"Final $\Pi$-PLS fit: response-wise $R^2$")
-    axis.set_ylim(*response_r2_ylim(diagnostics.response_r2))
-    axis.grid(axis="y", alpha=0.2)
-    _save_svg(figure, output_path)
-
-
-def _render_final_fit_residual_distribution(
-    diagnostics: PredictionDiagnostics,
-    *,
-    output_path: Path,
-) -> None:
-    residuals = diagnostics.residual_standardized.ravel()
-    residual_mean = float(np.mean(residuals))
-    residual_std = float(np.std(residuals, ddof=1))
-
-    figure, axis = _figure(figsize=(7.0, 4.8))
-    axis.hist(
-        residuals,
-        bins=18,
-        density=True,
-        alpha=0.65,
-        label="Standardized residuals",
-    )
-    if residual_std > 0.0:
-        x_values = np.linspace(float(residuals.min()), float(residuals.max()), 300)
-        normal_density = np.exp(
-            -0.5 * ((x_values - residual_mean) / residual_std) ** 2
-        ) / (residual_std * np.sqrt(2.0 * np.pi))
-        axis.plot(
-            x_values,
-            normal_density,
-            linewidth=1.5,
-            label="Matched normal density",
-        )
-    axis.axvline(0.0, linewidth=0.8, linestyle="--", color="0.35")
-    axis.set_xlabel("Standardized residual")
-    axis.set_ylabel("Density")
-    axis.set_title(r"Final $\Pi$-PLS fit: residual distribution")
-    axis.legend()
-    _save_svg(figure, output_path)
-
 def _write_manifest(
     output_dir: Path,
     *,
@@ -483,7 +343,7 @@ def _write_manifest(
 
 
 def render_pulp_tutorial_assets(output_dir: Path = DEFAULT_OUTPUT_DIR) -> Path:
-    """Run the maintained showcase once, then render documentation-only illustrations."""
+    """Run the showcase once, then render reference-page illustrations."""
     output_dir = output_dir.resolve()
     output_dir.mkdir(parents=True, exist_ok=True)
 
@@ -496,8 +356,7 @@ def render_pulp_tutorial_assets(output_dir: Path = DEFAULT_OUTPUT_DIR) -> Path:
     search = showcase["search"]
     selection = showcase["selection"]
     report = showcase["report"]
-    model = showcase["model"]
-    inner_cv = showcase["INNER_CV"]
+    inner_cv = showcase["inner_cv"]
     outer_cv = showcase["outer_cv"]
     oof_diagnostics = showcase["oof_diagnostics"]
     if not search.search_is_exhaustive_:
@@ -520,33 +379,13 @@ def render_pulp_tutorial_assets(output_dir: Path = DEFAULT_OUTPUT_DIR) -> Path:
         rank_selection=EPVRank(EPV_SAMPLES_PER_PREDICTOR_RANK), cv=inner_cv,
     ).fit(X, Y)
     epv_selection = epv_search.select()
-    showcase["_plot_component_path"](
+    figure = showcase["plot_component_path"](
         epv_search.component_path_, selection=epv_selection,
         title="Pulp fit-local EPV component path",
-        output_path=output_dir / "epv_search_domain.svg",
     )
+    _save_svg(figure, output_dir / "epv_search_domain.svg")
 
-    # Extended diagnostics are not required in the introductory executable example.
-    # --8<-- [start:pulp-final-fit-diagnostics]
-    fitted_diagnostics = prediction_diagnostics(
-        Y, model.predict(X), prediction_kind="fitted",
-    )
-    # --8<-- [end:pulp-final-fit-diagnostics]
-    _render_residuals_vs_predicted(
-        oof_diagnostics, response_names=data.target_names,
-        output_path=output_dir / "residuals_vs_predicted.svg",
-    )
-    _render_final_fit_observed_vs_predicted(
-        fitted_diagnostics, response_names=data.target_names,
-        output_path=output_dir / "final_fit_observed_vs_predicted.svg",
-    )
-    _render_final_fit_r2(
-        fitted_diagnostics, response_names=data.target_names,
-        output_path=output_dir / "final_fit_r2.svg",
-    )
-    _render_final_fit_residual_distribution(
-        fitted_diagnostics, output_path=output_dir / "final_fit_residual_distribution.svg",
-    )
+    fitted_diagnostics = showcase["fitted_diagnostics"]
     return _write_manifest(
         output_dir, data=data, search=search, selection=selection, report=report,
         oof_diagnostics=oof_diagnostics, fitted_diagnostics=fitted_diagnostics,

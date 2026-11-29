@@ -1,99 +1,64 @@
 # Quick start with Pulp
 
-This tutorial fits a selected Π-PLS model to the package-owned
-[Pulp dataset](../datasets.md#pulp-real-data-integration) and produces one
-observed-versus-fitted plot. It is the shortest installed-package route from data to a usable final
-model.
+The purpose of this tutorial is to show how to fit a Π-PLS model with automatic model selection,
+calculate fitted responses, and inspect the quality of fit. We use the installed
+[Pulp dataset](../datasets.md#pulp-real-data-integration) and the default selection settings.
 
-The workflow is to load the Pulp data, search the candidate models, select by rule and refit on all
-observations, and then inspect fitted values.
+The complete executable example, `examples/01_pulp_quick_start.py`, includes all the code including plotting functionality.
+After [installation](../installation.md), run the following from the repository root:
 
-```mermaid
-flowchart TD
-    load["Load Pulp data"]
-    search["Search candidate models"]
-    refit["Select by rule and refit"]
-    inspect["Inspect fitted values"]
-
-    load --> search --> refit --> inspect
+```bash
+python -m pip install ".[examples]"
+python examples/01_pulp_quick_start.py
 ```
 
-## Load the data
+The figure is saved to `examples/results/pulp_quick_start.pdf`.
 
-`load_pulp()` returns the predictor matrix, response matrix, labels, and metadata in one dataset
-object. Its predictor and response arrays are read-only. Public provenance is available under
-`dataset.metadata["provenance"]`:
+## Assemble the data
 
 ```python
 --8<-- "examples/01_pulp_quick_start.py:load-pulp-data"
 ```
 
-The dataset contains 46 pulp samples, 14 fiber-description predictors, and eight pulp or handsheet
-responses.
+The dataset contains 46 pulp samples, 14 fiber-property predictors, and eight responses.
+`X` and `Y` contain the measurements in their original physical units. The estimator handles
+centering and scaling internally.
 
-## Search, select, and refit
-
-`fit()` evaluates the cross-validated path using fit-local EPV by default. It applies
-`MinimumCVMSE()` to select the smallest component count within the default machine-scale
-tolerance of the minimum mean CV-MSE, then fits that model on all observations using the
-full-input rank:
+## Select and fit a model
 
 ```python
 --8<-- "examples/01_pulp_quick_start.py:fit-selected-pulp-model"
 ```
 
-`best_estimator_` is the fitted `PiPLSRegression`. It owns prediction and fitted-model
-inspection.
+`PiPLSSearchCV` uses cross-validation to select the structural dimensions of the model and automatically
+refits the selected model to all observations. `best_estimator_` contains the fitted
+`PiPLSRegression` model, which can be used to predict responses for new observations.
 
-## Plot all responses on one scale
-
-The eight responses have different units. `prediction_diagnostics()` standardizes each response
-using the observed response mean and standard deviation, so all fitted values can share one axis:
+## Inspect the fitted responses
 
 ```python
---8<-- "examples/01_pulp_quick_start.py:plot-standardized-fitted-values"
+--8<-- "examples/01_pulp_quick_start.py:fitted-response-diagnostics"
 ```
+
+`Y_fitted` contains the fitted responses in their original physical units.
+`diagnostics` is a `PredictionDiagnostics` result containing observed and fitted responses,
+standardized values, residuals, and measures of fit quality.
 
 ![Standardized observed versus fitted Pulp responses](../assets/generated/quick_start/observed_vs_fitted.svg)
 
-The diagonal marks exact agreement. The displayed RMSE is the mean of the eight response-wise
-standardized fitted RMSE values.
+The figure plots `diagnostics.estimated_standardized` against
+`diagnostics.observed_standardized`, with a different color and marker for each response
+(`data.target_names`). Standardization allows responses with different physical units to be
+shown on the same axes. The diagonal marks exact agreement. The title reports the arithmetic
+mean of the eight response-wise coefficients of determination (`diagnostics.response_r2`).
+Most fitted values follow the diagonal, although the agreement varies among responses.
 
-!!! important "Fitted values are not predictive validation"
+!!! important "Fit quality is not predictive validation"
 
-    These predictions are calculated for the same observations used to fit the final model. The
-    figure describes calibration fit. It is not an out-of-fold or external-test assessment.
+    The figure describes the fit to observations used to construct the model. It does not
+    establish predictive performance on unseen data.
 
-## Retain the search when evidence matters
+## Next steps
 
-Keep the fitted search to assess the automatic procedure or inspect its selection evidence.
-For Pulp, explicitly choose EPV with five samples per retained direction:
-
-```python
-from sklearn.model_selection import KFold, cross_validate
-from pipls.metrics import neg_response_standardized_mse
-from pipls.selection import EPVRank
-
-search = PiPLSSearchCV(rank_selection=EPVRank(5), cv=KFold(5))
-results = cross_validate(
-    search, X, Y, cv=KFold(5, shuffle=True, random_state=1),
-    scoring=neg_response_standardized_mse, error_score="raise",
-)
-mse = -results["test_score"]
-search.fit(X, Y)
-model = search.best_estimator_
-```
-
-Native CV repeats selection inside each outer training partition. For non-nested diagnostics
-and scientific reports, see [OOF diagnostics](../oof_diagnostics.md). Neither assessment is
-the final-model fitted-value diagnostic.
-The first quick-start example above uses the package default EPV(10); this explicit Pulp
-configuration uses EPV(5) instead. The [complete Pulp analysis](pulp.md) demonstrates exhaustive
-search and manual component selection, followed by repeated nested CV at
-the prescribed component count.
-
-## Reproduce this tutorial
-
-The maintained calculation is `examples/01_pulp_quick_start.py`, and the initial fitting and plotting
-blocks are snippets from that file. From a source checkout, `make docs-figures` regenerates the SVG and
-`make docs` builds the strict documentation site.
+Continue with [model selection using synthetic data](synthetic.md) to inspect and control
+selection, or the [complete Pulp analysis](pulp.md) for predictive assessment and interpretation.

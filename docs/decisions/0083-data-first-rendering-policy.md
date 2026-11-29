@@ -14,9 +14,10 @@ documentation, optional dependencies, examples, distribution checks, and structu
 ## Decision
 
 Pi-PLS owns numerical modeling and immutable inspection results. It does not own a plotting
-submodule or public `plot_*` convenience functions. Maintained tutorials and numbered examples
-render named result arrays with ordinary Matplotlib so scientific coordinates, selections, labels,
-legends, layout, and output remain visible and caller-controlled.
+submodule or public `plot_*` convenience functions. Tutorials present the modeling operations,
+identify the plotted result fields, and explain the figures without exposing rendering code.
+Numbered examples use dedicated local Matplotlib functions that consume numerical results,
+keeping scientific operations separate from chart construction and caller-controlled styling.
 
 `biplot_coordinates()` remains package-owned because balancing score and loading coordinates is a
 numerical operation. Annotated biplots use Matplotlib arrows and endpoint labels with a small

@@ -1,16 +1,15 @@
 # Path and selection
 
-A `PiPLSRegression` fit uses one pair $(h,r_\Pi)$: paired-mode count $h$ (`n_components`) and
-retained predictor-subspace dimension $r_\Pi$ (`predictor_rank`, `predictor_rank_` after fitting). Their distinct mathematical roles
-are summarized under [Problem setting and structural dimensions](theory.md#problem-setting-and-two-rank-controls).
-`PiPLSSearchCV` turns candidate pairs into a component path from which one model can be selected.
+`PiPLSSearchCV` evaluates candidate structural dimensions and organizes the results into a
+component path for model selection. The two dimensions are the paired-mode count $h$
+(`n_components`) and the retained predictor-subspace dimension $r_\Pi$ (`predictor_rank`,
+`predictor_rank_` after fitting). See [Problem setting and structural
+dimensions](theory.md#problem-setting-and-two-rank-controls) for their mathematical roles.
 
-The workflow is: choose how $r_\Pi$ is handled, scan $h$, inspect the component path, select $h$,
-and refit the retained pair. Predictor rank can be **conditional**, with one $r_\Pi$ selected at
-each $h$, **prescribed** by a fixed integer, or determined by a fit-local rank policy. The sections
-below first define the feasible pairs, then describe conditional and fixed-rank searches, component selection, and
-refitting. For constructor signatures and fitted attributes, see
-[`PiPLSSearchCV`](api/path.md).
+Choose a predictor-rank policy, examine the component path, select the component count,
+and fit the selected model. Predictor rank can be selected by CV for each $h$, prescribed
+as an integer, or resolved by a training-partition-local policy. For constructor signatures
+and fitted attributes, see [`PiPLSSearchCV`](api/path.md).
 
 ## Search domain { #search-bounds }
 
@@ -31,9 +30,9 @@ p'=\min_j p_j,
 r'=\min_j r_j.
 \end{equation}
 
-Cross-validation itself changes rows, not predictor columns. The predictor count $p_j$ can vary only
-when a supported scikit-learn `Pipeline` contains fold-fitted preprocessing that changes predictor
-dimensionality, such as feature selection. For a direct `PiPLSRegression` fit, or for
+Cross-validation partitions the rows. The predictor count $p_j$ can vary when a supported
+scikit-learn `Pipeline` uses fold-fitted preprocessing that changes predictor dimensionality,
+such as feature selection. For a direct `PiPLSRegression` fit, or for
 dimension-preserving preprocessing, we have $p'=p$.
 
 A prescribed integer rank used by the search must be feasible in every fitting partition.
@@ -45,7 +44,7 @@ r_{\Pi,\mathrm{hard}}
 \min(p',n'-1,r').
 \end{equation}
 
-The term $n'-1$ reflects the loss of one predictor dimension under centering. The verified rank
+Centering bounds the predictor rank by $n'-1$. The verified rank
 $r'$ also captures any additional numerical rank loss after preprocessing, centering, and optional
 scaling.
 
@@ -82,11 +81,10 @@ mean response-standardized CV-MSE. Gray cells violate $r_\Pi\ge h$.
 
 ![Pulp exhaustive search domain](assets/generated/pulp/search_domain.svg)
 
-These bounds describe feasibility. Selection begins only after the admissible pairs have been
-defined. The preflight includes the eventual refit partition, so the common candidate domain can
-depend on the complete search input (even with `refit=False`). This does not transfer fitted
-preprocessing parameters between partitions. In nested CV, the complete search input is confined
-to the outer training partition.
+The search establishes these feasibility bounds before evaluating candidates, using all
+training partitions and the complete search input (even with `refit=False`). Each partition
+retains its own fitted preprocessing parameters. In nested CV, the complete search input
+is the outer training partition.
 
 ## Exhaustive search and selection { #exhaustive-search-and-selection }
 
@@ -107,11 +105,12 @@ M_j=\frac{1}{|V_j|q}\sum_{i\in V_j}\sum_{k=1}^q
 M_{\mathrm{CV}}=\frac{1}{K}\sum_{j=1}^{K}M_j,
 \end{equation}
 
-where $K$ is the number of splits and predictions and observations are in original response units.
-The training response scales are used for scoring independently of `scale_y`. Each split receives
-equal weight in the path, even when validation sizes differ. See [OOF diagnostics](oof_diagnostics.md)
-for size-weighted summaries and [prediction diagnostics](model_inspection.md#prediction-diagnostics)
-for the distinct observed-response scaling used in displays.
+where $K$ is the number of splits and the observed and estimated responses are in original
+units. The training response scales are used for scoring independently of `scale_y`. Each split
+receives equal weight in the path, even when validation sizes differ. See [OOF
+diagnostics](oof_diagnostics.md) for size-weighted summaries and [prediction
+diagnostics](model_inspection.md#prediction-diagnostics) for the distinct observed-response
+scaling used in displays.
 
 ### Conditional predictor-rank selection
 
@@ -163,8 +162,8 @@ retained pair $(h,\hat r_\Pi(h))$ for each component count.
 The retained pairs $(h,\hat r_\Pi(h))$ form the *component path*. Define its mean CV-MSE at component count $h$ as
 $M_h=M_{h,\hat r_\Pi(h)}$.
 
-These CV-MSE values $M_h$ are used for manual selection of the number of components $h$ in,
-*e.g.*, the [Complete Pulp Analysis](tutorials/pulp.md) tutorial.
+The [Complete Pulp analysis](tutorials/pulp.md) tutorial illustrates manual component
+selection using these CV-MSE values.
 
 For `MinimumCVMSE` component selection, independently of the configured scorer, let
 
@@ -172,7 +171,7 @@ For `MinimumCVMSE` component selection, independently of the configured scorer, 
 M_{\min}=\min_h M_h.
 \end{equation}
 
-For `MinimumCVMSE`, a component count qualifies when
+A component count qualifies when
 
 \begin{equation}
 M_h \le (1+\delta_{\mathrm{rel}})M_{\min},
@@ -192,8 +191,8 @@ The labels above the path show the predictor rank already selected conditionally
 
 ![Pulp conditioned component-path selection](assets/generated/pulp/conditioned_component_path.svg)
 
-This ordering is central: predictor rank is resolved first at each $h$; component selection then
-acts on the resulting one-dimensional path and does not revisit the predictor-rank profiles.
+Predictor-rank selection establishes one retained configuration at each $h$. Component
+selection then operates on this one-dimensional path.
 `BestScore` instead selects the largest configured mean score on that path (preferring the
 smaller count in a numerical tie); `FixedComponents` prescribes the count. CV-MSE is retained
 even when a different scorer is configured.
@@ -210,9 +209,10 @@ EPV-inspired baseline rank is
 r_{\Pi,T}^{(0)}=\min\left\{p_T,n_T-1,\rho_T,\left\lceil n_T/c\right\rceil,r_{\mathrm{cap}}\right\}.
 \end{equation}
 
-Here $c$ is `samples_per_rank` and the last term is omitted for `max_rank=None`. This is a
-truncation heuristic, not an estimator of intrinsic predictor rank. The companion paper uses
-$c=5$ for $n\leq60$ and $c=10$ otherwise; the software default is $c=10$ for all sample sizes.
+Here $c$ is `samples_per_rank` and the last term is omitted for `max_rank=None`. The heuristic
+controls the retained predictor-subspace dimension according to sample support. Estimating the
+intrinsic predictor rank is a separate problem. The companion paper uses $c=5$ for $n\leq60$
+and $c=10$ otherwise; the software default is $c=10$ for all sample sizes.
 
 For every data-dependent local policy, let $r_{\Pi,T}^{(0)}$ be its valid returned rank. For a
 candidate with $h$ components, the search fits the integer rank
@@ -221,13 +221,13 @@ candidate with $h$ components, the search fits the integer rank
 r_{\Pi,T}(h)=\max\{h,r_{\Pi,T}^{(0)}\}.
 \end{equation}
 
-The automatic component domain is $1\le h\le\min(q,r_{\Pi,\mathrm{hard}})$, independent
-of the policy's baseline ranks. Raising a rank to $h$ is silent, including when this exceeds
-`EPVRank.max_rank` or the nominal sample-support recommendation. The EPV cap constrains the
-baseline, not the final fitted rank. The centered algebraic and verified numerical limits
-remain mandatory; invalid policy outputs and genuinely infeasible component counts remain
-errors. `FixedRank` and `RankSearch` retain their explicit integer constraints. The policy itself
-is still evaluated only once per prepared partition.
+The automatic component domain is $1\le h\le\min(q,r_{\Pi,\mathrm{hard}})$, independent of the
+policy's baseline ranks. Raising a rank to $h$ is silent, including when this exceeds
+`EPVRank.max_rank` or the nominal sample-support recommendation. The EPV cap applies to the
+baseline rank before the component-count adjustment. The centered algebraic and verified
+numerical limits remain mandatory; invalid policy outputs and genuinely infeasible component
+counts remain errors. `FixedRank` and `RankSearch` retain their explicit integer constraints.
+The policy itself is still evaluated only once per prepared partition.
 
 ```python
 from pipls import PiPLSSearchCV
@@ -266,14 +266,15 @@ The search also accepts user-defined spectral policies. See the
 
 ### Other predictor-rank policies { #predictor-rank-policies }
 
-`FixedRank(9)` prescribes one integer rank. `RankSearch()` optimizes over all feasible integer ranks;
-`RankSearch(candidates=[4, 6, 8, 10])` restricts the search to those ranks. A singleton `RankSearch`
-remains an optimization rule with rank-selection evidence. `FixedComponents(3)` prescribes one
-component count, while `MinimumCVMSE(candidates=[1, 2, 3])` restricts automatic component selection.
-The search owns both structural dimensions, independently of the terminal regression template.
-Omitting the rank policy uses `EPVRank()`; omitting the component policy uses `MinimumCVMSE()`. The search can be evaluated by
-native nested CV as described below; see [OOF reporting](oof_diagnostics.md) for repeated
-predictions.
+`FixedRank(9)` prescribes one integer rank. `RankSearch()` optimizes over all feasible integer
+ranks; `RankSearch(candidates=[4, 6, 8, 10])` restricts the search to those ranks. A singleton
+`RankSearch` retains the same selection-evidence structure as a multi-rank search.
+`FixedComponents(3)` prescribes one component count, while `MinimumCVMSE(candidates=[1, 2, 3])`
+restricts automatic component selection. The search owns both structural dimensions,
+independently of the terminal regression template. Omitting the rank policy uses `EPVRank()`;
+omitting the component policy uses `MinimumCVMSE()`. The search can be evaluated by native
+nested CV as described below; see [OOF reporting](oof_diagnostics.md) for repeated out-of-fold
+estimates.
 
 ## Adaptive search and scoring { #scoring-and-conditioned-path-selection }
 
@@ -303,12 +304,11 @@ scores or aggregated CV statistics are rejected rather than used for selection.
 
 `PiPLSSearchCV.score(X, y)` uses the fitted configured scorer (negative standardized MSE by
 default), whereas `PiPLSRegression.score(X, y)` returns uniform-average response-wise $R^2$.
-They need not agree even for the same fitted regression.
+The two methods therefore report different quantities under the default configuration.
 
 ## Reference details
 
-The sections below collect search configuration, stored evidence, and refitting details. They use the
-same domain and selection rules defined above.
+The following sections describe search execution, stored evidence, and refitting.
 
 ### Pipelines and fold-local preprocessing { #pipelines-and-fold-local-preprocessing }
 
@@ -325,19 +325,19 @@ For each candidate and training partition, `PiPLSSearchCV` sets the terminal est
 to the candidate component count if needed. Other estimator settings, including scaling and
 response-subspace policy, are retained.
 
-For a direct `PiPLSRegression`, search
-can reuse the predictor basis already verified on each training partition. This applies to both
-exhaustive and adaptive evaluation; component-specific response construction, fitting and scoring
-still take place for every evaluated candidate. Reuse is internal, bounded in memory and never
-crosses training partitions or independent calls to `fit`. For data-dependent local policies using a standard
-scikit-learn `Pipeline`, the fitted preprocessing and its training `fit_transform` output are
-prepared once per partition and reused by candidates, including the automatic full-data refit.
-Each fitted candidate owns its transformers; prediction and scoring use the fitted pipeline.
-Eligible exact terminal regressions also reuse the verified basis for inner candidates and
-automatic refitting within the retention budget. Manual refitting prepares new data independently;
-its preparation can also reuse the verified basis for that fit. Regression subclasses retain
-their public `fit()` method. Candidate fit times exclude the shared feasibility
-preflight; measure the complete search for end-to-end runtime comparisons.
+For direct `PiPLSRegression`, the search can reuse the predictor basis already verified on each
+training partition. This applies to both exhaustive and adaptive evaluation; component-specific
+response construction, fitting and scoring still take place for every evaluated candidate.
+Reuse is internal, memory-bounded and confined to each training partition within a single
+search fit. For data-dependent local policies using a standard scikit-learn `Pipeline`, the
+fitted preprocessing and its training `fit_transform` output are prepared once per partition
+and reused by candidates, including the automatic full-data refit. Each fitted candidate owns
+its transformers; prediction and scoring use the fitted pipeline. Eligible exact terminal
+regressions also reuse the verified basis for inner candidates and automatic refitting within
+the retention budget. Manual refitting prepares new data independently; its preparation can
+also reuse the verified basis for that fit. Regression subclasses retain their public `fit()`
+method. Candidate fit times exclude the shared feasibility preflight; measure the complete
+search for end-to-end runtime comparisons.
 
 Explicit integer-rank searches and custom `Pipeline` subclasses retain ordinary pipeline fitting.
 For the built-in EPV policy, custom pipeline subclasses must reproduce preprocessing between
@@ -390,7 +390,8 @@ search uses a pipeline template. Place learned preprocessing **inside the search
 pipeline**, not before the search, so it is fitted separately in each inner training partition.
 The returned searches expose `cv_splits_` relative to their respective outer training subsets.
 `cross_val_predict` also works when outer validation indices form a partition of the dataset;
-use `cross_validate` for repeated CV scores. Repeated OOF reporting is a separate concern.
+use `cross_validate` for repeated CV scores. For repeated out-of-fold estimates, see [OOF
+diagnostics](oof_diagnostics.md).
 
 For grouped nested CV, explicitly route group labels to both levels:
 
@@ -422,20 +423,20 @@ component selection.
 ### Split variation
 
 `component_path_.std_cv_mse` is the population standard deviation of the split-specific
-response-standardized MSE values. Maintained path and predictor-rank-profile figures show symmetric
-$\pm 1$ SD bars. These bars describe split-to-split variation; they are not confidence intervals and
-do not enter selection.
+response-standardized MSE values. Maintained path and predictor-rank-profile figures show
+symmetric $\pm 1$ SD bars. These bars describe split-to-split variation only. They are neither
+confidence intervals nor inputs to the selection rules.
 
 ### Search-owned selection rules { #search-owned-selection-rules }
 
-`PiPLSSearchCV.select()` returns one immutable stored component-path row without fitting or mutating
-the search. With no arguments it applies the fitted component rule. Use
+`PiPLSSearchCV.select()` returns an immutable selection from the stored component path and
+leaves the fitted search unchanged. With no arguments it applies the fitted component rule. Use
 `select(component_selection=MinimumCVMSE(...))` for tolerance selection or
 `select(component_selection=BestScore())` for the configured-score optimum. Alternatively,
 `select(n_components=3)` retrieves an evaluated count directly. Supply only one argument.
 Explicit rule candidates must be evaluated counts; an explicit subset is retained in
-`selection.component_candidates`. No additional CV is performed. In every case, the predictor-rank configuration is the one already retained
-conditionally at that $h$.
+`selection.component_candidates`. No additional CV is performed. In every case, the
+predictor-rank configuration is the one already retained conditionally at that $h$.
 
 ### Final-model refitting and provenance { #final-model-refitting }
 
@@ -472,8 +473,8 @@ parameters, including nested pipeline parameters, do not change this saved confi
 configuration, call `fit()` again before selecting and refitting. This preserves the configuration,
 not a particular stochastic preprocessing realization or the identity of the supplied refit data.
 
-The returned estimator owns the fitted model. The search object retains the candidate and selection
-evidence and is not mutated by `fit_selected()`.
+The returned estimator stores the fitted model. The search retains its original candidate
+and selection evidence.
 
 ### Computational consequences { #computational-consequences }
 

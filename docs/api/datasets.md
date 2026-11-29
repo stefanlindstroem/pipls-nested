@@ -1,14 +1,14 @@
 # Datasets and generators
 
 `pipls.datasets` provides three packaged real-data loaders, a validated dataset record, and a
-deterministic synthetic generator. Ordinary arrays and data frames passed directly to `fit(X, y)`
-remain the normal interface for user data.
+deterministic synthetic generator. For your own data, pass arrays or data frames directly
+to `fit(X, y)`.
 
 ## Packaged datasets
 
-The package includes Pulp, Sugarcane, and Tobacco as installed resources. Loading performs no
-network access or preprocessing. The [Reference datasets](../datasets.md) page owns provenance,
-licensing, adaptation, and matrix-dimension details.
+The package includes Pulp, Sugarcane, and Tobacco as installed resources. The loaders read the
+packaged matrices directly, without network access or preprocessing. [Reference
+datasets](../datasets.md) describes their provenance, licensing, adaptation, and dimensions.
 
 ::: pipls.datasets.load_pulp
     options:
@@ -52,15 +52,16 @@ observed blocks.
 ![Latent roles in the synthetic generator: predictor-specific variation contributes only to X, shared variation contributes to both X and Y, and response-specific variation contributes only to Y.](../assets/figures/latent_geometry_generator.svg){ style="width: 100%; height: auto;" }
 
 `n_predictor_specific`, `n_shared`, and `n_response_specific` set the three latent dimensions.
-Every latent-score and loading entry is an independent standard-normal draw. Predictor and response
-noise entries are independent Gaussian draws with the requested standard deviations. The generator
-applies no centering, score standardization, loading orthonormalization, latent-strength scaling, or
-observed-variable scaling.
+Every latent-score and loading entry is an independent standard-normal draw. Predictor and
+response noise entries are independent Gaussian draws with the requested standard deviations.
+The generator returns the raw sums in the equation above, preserving the sampled scores,
+loadings, and noise magnitudes without additional transformations.
 
-`make_synthetic_data()` returns only the generated `X` and `Y` arrays. A fixed `random_state` and
-identical arguments reproduce the same arrays for a given package implementation; internal random
-draw order is not public API. The [synthetic tutorial](../tutorials/synthetic.md) shows a worked
-train/test analysis using an explicit row split.
+`make_synthetic_data()` returns the generated `X` and `Y` arrays. A fixed `random_state` and
+identical arguments reproduce the same arrays for a given package implementation. The internal
+random draw order may change between implementations. The [synthetic
+tutorial](../tutorials/synthetic.md) shows a worked train/test analysis using an explicit row
+split.
 
 ::: pipls.datasets.make_synthetic_data
     options:

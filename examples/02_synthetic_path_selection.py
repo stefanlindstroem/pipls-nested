@@ -1,32 +1,21 @@
 """Inspect a component path, select one pair, and fit synthetic Π-PLS."""
 
-# --8<-- [start:synthetic-setup]
 from pathlib import Path
 
 import matplotlib.pyplot as plt
 import numpy as np
+from matplotlib.figure import Figure
+
+# --8<-- [start:synthetic-imports]
 from sklearn.model_selection import KFold
 
 from pipls import PiPLSSearchCV
-from pipls.component_path import ComponentPath, Selection
+from pipls.component_path import ComponentPath, PredictorRankProfile
 from pipls.datasets import make_synthetic_data
-from pipls.inspection import prediction_diagnostics
+from pipls.inspection import PredictionDiagnostics, prediction_diagnostics
 from pipls.selection import RankSearch
 
-# The documentation renderer can override only the output location and format.
-ANALYSIS_DIR = globals().get(
-    "ANALYSIS_DIR", Path(__file__).resolve().parent / "results" / "synthetic_tutorial"
-)
-FIGURE_SUFFIX = globals().get("FIGURE_SUFFIX", ".pdf")
-ANALYSIS_DIR.mkdir(parents=True, exist_ok=True)
-FIGURE_METADATA = (
-    {"Creator": "Pi-PLS repository", "Date": None} if FIGURE_SUFFIX == ".svg" else None
-)
-# --8<-- [end:synthetic-setup]
-
-# --8<-- [start:define-synthetic-cv]
-CV = KFold(n_splits=5, shuffle=True, random_state=0)
-# --8<-- [end:define-synthetic-cv]
+# --8<-- [end:synthetic-imports]
 
 # --8<-- [start:generate-synthetic-data]
 X, Y = make_synthetic_data(
@@ -44,7 +33,8 @@ Y_train, Y_test = Y[:120], Y[120:]
 # --8<-- [end:generate-synthetic-data]
 
 # --8<-- [start:fit-synthetic-search]
-search = PiPLSSearchCV(cv=CV, rank_selection=RankSearch(), refit=False).fit(X_train, Y_train)
+cv = KFold(n_splits=5, shuffle=True, random_state=0)
+search = PiPLSSearchCV(cv=cv, rank_selection=RankSearch(), refit=False).fit(X_train, Y_train)
 # --8<-- [end:fit-synthetic-search]
 
 # --8<-- [start:inspect-synthetic-component-path]
@@ -52,8 +42,7 @@ path = search.component_path_
 # --8<-- [end:inspect-synthetic-component-path]
 
 # --8<-- [start:choose-synthetic-selection]
-n_components = 2
-selection = search.select(n_components=n_components)
+selection = search.select(n_components=2)
 # --8<-- [end:choose-synthetic-selection]
 
 # --8<-- [start:inspect-synthetic-selected-evidence]
@@ -77,129 +66,126 @@ diagnostics = prediction_diagnostics(
 )
 # --8<-- [end:evaluate-synthetic-predictions]
 
-# --8<-- [start:define-synthetic-component-path-plotter]
-def _plot_component_path(
-    path: ComponentPath,
-    *,
-    selection: Selection | None,
-    title: str,
-    output_path: Path,
-) -> None:
+
+def plot_component_path(path: ComponentPath) -> Figure:
+    """Plot validation error against component count."""
     figure, axis = plt.subplots(figsize=(7.0, 4.5), layout="constrained")
     axis.errorbar(
         path.n_components,
         path.mean_cv_mse,
         yerr=path.std_cv_mse,
         fmt="o-",
+        color="tab:blue",
+        ecolor="0.55",
         capsize=4,
     )
-    if selection is not None:
-        axis.scatter(
-            [selection.n_components],
-            [selection.mean_cv_mse],
-            marker="D",
-            color="tab:orange",
-            s=70,
-            label=f"Chosen: {selection.n_components} components",
-            zorder=3,
-        )
-        axis.legend()
     axis.set_xlabel("Number of components")
     axis.set_ylabel("Standardized CV-MSE (±1 SD)")
-    axis.set_title(title)
+    axis.set_title(r"Synthetic $\Pi$-PLS component path")
     axis.set_xticks(path.n_components)
     upper = float(np.max(path.mean_cv_mse + path.std_cv_mse))
     axis.set_ylim(0.0, max(1.0, 1.05 * upper))
-    axis.grid(axis="y", alpha=0.25)
-    figure.savefig(output_path, metadata=FIGURE_METADATA)
-    plt.close(figure)
+    axis.set_axisbelow(True)
+    axis.grid(axis="y", alpha=0.2)
+    return figure
 
 
-# --8<-- [end:define-synthetic-component-path-plotter]
-
-
-# --8<-- [start:plot-synthetic-component-path]
-_plot_component_path(
-    path,
-    selection=None,
-    title=r"Synthetic $\Pi$-PLS component path before manual selection",
-    output_path=ANALYSIS_DIR / f"component_path{FIGURE_SUFFIX}",
-)
-# --8<-- [end:plot-synthetic-component-path]
-
-# --8<-- [start:plot-synthetic-selected-component-path]
-_plot_component_path(
-    path,
-    selection=selection,
-    title=r"Synthetic $\Pi$-PLS selected component path",
-    output_path=ANALYSIS_DIR / f"selected_component_path{FIGURE_SUFFIX}",
-)
-# --8<-- [end:plot-synthetic-selected-component-path]
-
-# --8<-- [start:plot-synthetic-rank-profile]
-figure, axis = plt.subplots(figsize=(7.0, 4.5), layout="constrained")
-axis.errorbar(
-    rank_profile.predictor_rank,
-    rank_profile.mean_cv_mse,
-    yerr=rank_profile.std_cv_mse,
-    fmt="o-",
-    capsize=4,
-)
-axis.scatter(
-    [rank_profile.selection.predictor_rank],
-    [rank_profile.selection.mean_cv_mse],
-    marker="D",
-    color="tab:orange",
-    s=70,
-    label=f"Selected rank: {rank_profile.selection.predictor_rank}",
-    zorder=3,
-)
-axis.set_xlabel("Predictor rank")
-axis.set_ylabel("Standardized CV-MSE (±1 SD)")
-axis.set_title(
-    rf"Synthetic $\Pi$-PLS predictor-rank profile at "
-    f"{selection.n_components} components"
-)
-axis.set_xticks(rank_profile.predictor_rank)
-upper = float(np.max(rank_profile.mean_cv_mse + rank_profile.std_cv_mse))
-axis.set_ylim(0.0, max(1.0, 1.05 * upper))
-axis.grid(axis="y", alpha=0.25)
-axis.legend()
-figure.savefig(ANALYSIS_DIR / f"predictor_rank_profile{FIGURE_SUFFIX}", metadata=FIGURE_METADATA)
-plt.close(figure)
-# --8<-- [end:plot-synthetic-rank-profile]
-
-# --8<-- [start:plot-synthetic-predictions]
-figure, axis = plt.subplots(figsize=(6.2, 5.0), layout="constrained")
-for response in range(Y.shape[1]):
-    name = f"y_{response:03d}"
-    axis.scatter(
-        diagnostics.observed_standardized[:, response],
-        diagnostics.predicted_standardized[:, response],
-        label=name,
-        alpha=0.75,
+def plot_predictor_rank_profile(profile: PredictorRankProfile) -> Figure:
+    """Plot conditional validation error and the selected predictor rank."""
+    figure, axis = plt.subplots(figsize=(7.0, 4.5), layout="constrained")
+    axis.errorbar(
+        profile.predictor_rank,
+        profile.mean_cv_mse,
+        yerr=profile.std_cv_mse,
+        fmt="o-",
+        color="tab:blue",
+        ecolor="0.55",
+        capsize=4,
     )
-values = np.concatenate(
-    [
-        diagnostics.observed_standardized.ravel(),
-        diagnostics.predicted_standardized.ravel(),
-    ]
+    axis.scatter(
+        [profile.selection.predictor_rank],
+        [profile.selection.mean_cv_mse],
+        marker="D",
+        color="tab:orange",
+        s=70,
+        label=f"Selected rank: {profile.selection.predictor_rank}",
+        zorder=3,
+    )
+    axis.set_xlabel("Predictor rank")
+    axis.set_ylabel("Standardized CV-MSE (±1 SD)")
+    axis.set_title(
+        rf"Synthetic $\Pi$-PLS predictor-rank profile at "
+        f"{profile.n_components} components"
+    )
+    axis.set_xticks(profile.predictor_rank)
+    upper = float(np.max(profile.mean_cv_mse + profile.std_cv_mse))
+    axis.set_ylim(0.0, max(1.0, 1.05 * upper))
+    axis.set_axisbelow(True)
+    axis.grid(axis="y", alpha=0.2)
+    axis.legend(frameon=False)
+    return figure
+
+
+def plot_predicted_responses(
+    diagnostics: PredictionDiagnostics,
+) -> Figure:
+    """Plot standardized observed and independently predicted responses."""
+    observed = diagnostics.observed_standardized
+    predicted = diagnostics.estimated_standardized
+    lower = min(float(observed.min()), float(predicted.min()))
+    upper = max(float(observed.max()), float(predicted.max()))
+    margin = 0.05 * (upper - lower) if upper > lower else 1.0
+    limits = (lower - margin, upper + margin)
+
+    figure, axis = plt.subplots(figsize=(7.2, 5.4), layout="constrained")
+    axis.plot(limits, limits, "--", color="0.5", linewidth=1.0, zorder=1)
+    markers = ("o", "s", "^")
+    colors = plt.get_cmap("tab10")
+    for response in range(observed.shape[1]):
+        axis.scatter(
+            observed[:, response],
+            predicted[:, response],
+            label=f"y_{response:03d}",
+            color=colors(response),
+            marker=markers[response],
+            s=30,
+            alpha=0.8,
+            linewidths=0.4,
+            edgecolors="white",
+            zorder=2,
+        )
+    axis.set_xlim(limits)
+    axis.set_ylim(limits)
+    axis.set_aspect("equal", adjustable="box")
+    axis.set_xlabel("Observed response (standardized)")
+    axis.set_ylabel("Predicted response (standardized)")
+    axis.set_title(
+        "Observed versus predicted responses (independent test)"
+        "\n"
+        rf"Mean response-wise $R^2$ = {diagnostics.response_r2.mean():.2f}"
+    )
+    axis.set_axisbelow(True)
+    axis.grid(alpha=0.2)
+    axis.legend(title="Response", loc="upper left", bbox_to_anchor=(1.02, 1), frameon=False)
+    return figure
+
+
+figures = {
+    "component_path": plot_component_path(path),
+    "predictor_rank_profile": plot_predictor_rank_profile(rank_profile),
+    "observed_vs_predicted": plot_predicted_responses(diagnostics),
+}
+
+# The documentation renderer can override only the output location and format.
+ANALYSIS_DIR = globals().get(
+    "ANALYSIS_DIR", Path(__file__).resolve().parent / "results" / "synthetic_tutorial"
 )
-lower = float(values.min())
-upper = float(values.max())
-margin = 0.05 * (upper - lower) if upper > lower else 1.0
-limits = (lower - margin, upper + margin)
-axis.plot(limits, limits, linewidth=1.0, linestyle="--", color="0.35")
-axis.set_xlim(limits)
-axis.set_ylim(limits)
-axis.set_aspect("equal", adjustable="box")
-axis.set_xlabel("Observed response (standardized)")
-axis.set_ylabel("Predicted response (standardized)")
-axis.set_title(r"Synthetic $\Pi$-PLS — external test predictions")
-axis.legend(title="Response")
-figure.savefig(ANALYSIS_DIR / f"observed_vs_predicted{FIGURE_SUFFIX}", metadata=FIGURE_METADATA)
-plt.close(figure)
-# --8<-- [end:plot-synthetic-predictions]
+FIGURE_SUFFIX = globals().get("FIGURE_SUFFIX", ".pdf")
+ANALYSIS_DIR.mkdir(parents=True, exist_ok=True)
+metadata = {"Creator": "Pi-PLS repository", "Date": None} if FIGURE_SUFFIX == ".svg" else None
+for name, figure in figures.items():
+    figure.savefig(ANALYSIS_DIR / f"{name}{FIGURE_SUFFIX}", metadata=metadata)
+    plt.close(figure)
 
 print("Synthetic Π-PLS path-selection example")
 print(f"Training data: X{X_train.shape}, Y{Y_train.shape}")
@@ -211,4 +197,8 @@ print(
     f"predictor_rank={selection.predictor_rank}"
 )
 print(f"External-test R^2: {model.score(X_test, Y_test):.3f}")
+print("Response-wise external-test R^2:")
+# --8<-- [start:inspect-synthetic-response-r2]
+print(diagnostics.response_r2)
+# --8<-- [end:inspect-synthetic-response-r2]
 print(f"Wrote figures to {ANALYSIS_DIR}")

@@ -1,6 +1,5 @@
 """Fit and inspect a Pulp Pi-PLS model directly in memory."""
 
-# --8<-- [start:pulp-tutorial-setup]
 from pathlib import Path
 
 import matplotlib.pyplot as plt
@@ -9,17 +8,15 @@ from _support.metric_plotting import response_r2_ylim
 from matplotlib.axes import Axes
 from matplotlib.figure import Figure
 from matplotlib.patches import FancyArrowPatch
+
+# --8<-- [start:pulp-imports]
 from sklearn.model_selection import RepeatedKFold, cross_validate
 
 from pipls import PiPLSSearchCV
-from pipls.component_path import (
-    ComponentPath,
-    PredictorRankProfile,
-    Selection,
-)
+from pipls.component_path import ComponentPath, PredictorRankProfile, Selection
 from pipls.datasets import load_pulp
 from pipls.inspection import (
-    LatentStructure,
+    BiplotCoordinates,
     PiPLSDisplayFactors,
     PredictionDiagnostics,
     biplot_coordinates,
@@ -31,13 +28,13 @@ from pipls.metrics import neg_response_standardized_mse
 from pipls.selection import FixedComponents, RankSearch
 from pipls.validation import OOFReport
 
+# --8<-- [end:pulp-imports]
+
 # The documentation renderer can override only the output location and format.
 ANALYSIS_DIR = globals().get(
     "ANALYSIS_DIR", Path(__file__).resolve().parent / "results" / "pulp_post_analysis"
 )
 FIGURE_SUFFIX = globals().get("FIGURE_SUFFIX", ".pdf")
-INNER_CV = RepeatedKFold(n_splits=5, n_repeats=10, random_state=0)
-# --8<-- [end:pulp-tutorial-setup]
 
 
 # --8<-- [start:load-pulp-data]
@@ -48,48 +45,47 @@ response_names = data.target_names
 # --8<-- [end:load-pulp-data]
 
 # --8<-- [start:pulp-exhaustive-search]
+inner_cv = RepeatedKFold(n_splits=5, n_repeats=10, random_state=0)
 search = PiPLSSearchCV(
-    cv=INNER_CV,
+    cv=inner_cv,
     rank_selection=RankSearch(search_method="exhaustive"),
     refit=False,
 ).fit(X, Y)
 path = search.component_path_
-ANALYSIS_DIR.mkdir(parents=True, exist_ok=True)
-# Inspect the component path before choosing model complexity.
+# --8<-- [end:pulp-exhaustive-search]
+
+# Inspect the component path before choosing a component count.
 print("Components | Standardized CV-MSE")
 for count, error in zip(path.n_components, path.mean_cv_mse, strict=True):
     print(f"{count:10d} | {error:.3f}")
-# --8<-- [end:pulp-exhaustive-search]
 
 # --8<-- [start:fit-pulp-model]
 # Select three components manually from the CV-MSE path.
-n_components = 3
-selection = search.select(n_components=n_components)
-rank_profile = search.predictor_rank_profile(n_components)
+selection = search.select(n_components=3)
+rank_profile = search.predictor_rank_profile(selection.n_components)
 # --8<-- [end:fit-pulp-model]
 
 # --8<-- [start:pulp-nested-assessment]
 # Repeat rank selection within each outer training fold.
 # Assessment is conditional on the component count chosen using all data.
-outer_cv = RepeatedKFold(n_splits=5, n_repeats=10, random_state=1)
 assessment = PiPLSSearchCV(
-    cv=INNER_CV,
+    cv=inner_cv,
     rank_selection=RankSearch(search_method="exhaustive"),
-    component_selection=FixedComponents(n_components),
+    component_selection=FixedComponents(selection.n_components),
 )
+outer_cv = RepeatedKFold(n_splits=5, n_repeats=10, random_state=1)
 results = cross_validate(
     assessment, X, Y, cv=outer_cv,
     scoring=neg_response_standardized_mse,
     return_estimator=True, return_indices=True, error_score="raise",
 )
 report = OOFReport.from_cv_results(results, X, Y, cv=outer_cv)
+# --8<-- [end:pulp-nested-assessment]
 del results
-print(f"Nested rank selection at h={n_components}, chosen on all data")
+print(f"Nested rank selection at h={selection.n_components}, chosen on all data")
 print("Mean +/- SD across outer folds:")
 print(f"Standardized CV-MSE: {report.mean_fold_mse:.3f} +/- {report.std_fold_mse:.3f}")
 print(f"CV-R2: {report.mean_fold_r2:.3f} +/- {report.std_fold_r2:.3f}")
-# For cheaper non-nested CV diagnostics, see Example 05 (Sugarcane).
-# --8<-- [end:pulp-nested-assessment]
 
 # --8<-- [start:pulp-oof-inspection-results]
 oof_diagnostics = prediction_diagnostics(
@@ -111,6 +107,14 @@ factors = pipls_display_factors(
 )
 structure = latent_structure(model)
 # --8<-- [end:pulp-fitted-model-inspection-results]
+
+# --8<-- [start:pulp-biplot-coordinates]
+biplot = biplot_coordinates(structure, components=(0, 1))
+# --8<-- [end:pulp-biplot-coordinates]
+
+# --8<-- [start:pulp-final-fit-diagnostics]
+fitted_diagnostics = prediction_diagnostics(Y, model.predict(X), prediction_kind="fitted")
+# --8<-- [end:pulp-final-fit-diagnostics]
 
 print(f"X shape: {X.shape}; Y shape: {Y.shape}")
 print(
@@ -196,11 +200,7 @@ def _search_surface_figure(
     return figure, axis, component_values, rank_values, surface
 
 
-def _render_search_domain(
-    search: PiPLSSearchCV,
-    *,
-    output_path: Path,
-) -> None:
+def plot_search_domain(search: PiPLSSearchCV) -> Figure:
     figure, axis, component_values, _, _ = _search_surface_figure(
         search,
         title="Pulp exhaustive search domain",
@@ -212,23 +212,23 @@ def _render_search_domain(
         ha="center",
         va="center",
     )
-    _save_figure(figure, output_path)
+    return figure
 
 
-# --8<-- [start:define-pulp-component-path-plotter]
-def _plot_component_path(
+def plot_component_path(
     component_path: ComponentPath,
     *,
     selection: Selection | None,
     title: str,
-    output_path: Path,
-) -> None:
+) -> Figure:
     figure, axis = plt.subplots(figsize=(7.4, 4.8), layout="constrained")
     axis.errorbar(
         component_path.n_components,
         component_path.mean_cv_mse,
         yerr=component_path.std_cv_mse,
         fmt="o-",
+        color="tab:blue",
+        ecolor="0.55",
         capsize=4,
     )
     if selection is not None:
@@ -241,31 +241,27 @@ def _plot_component_path(
             label=f"Chosen: {selection.n_components} components",
             zorder=3,
         )
-        axis.legend()
+        axis.legend(frameon=False)
     axis.set_title(title)
     axis.set_xlabel("Number of components")
     axis.set_ylabel("Standardized CV-MSE (±1 SD)")
     axis.set_xticks(component_path.n_components)
     upper = float(np.max(component_path.mean_cv_mse + component_path.std_cv_mse))
     axis.set_ylim(0.0, max(1.0, 1.05 * upper))
-    axis.grid(axis="y", alpha=0.25)
-    _save_figure(figure, output_path)
+    axis.set_axisbelow(True)
+    axis.grid(axis="y", alpha=0.2)
+    return figure
 
 
-# --8<-- [end:define-pulp-component-path-plotter]
-
-
-def _render_predictor_rank_profile(
-    profile: PredictorRankProfile,
-    *,
-    output_path: Path,
-) -> None:
+def plot_predictor_rank_profile(profile: PredictorRankProfile) -> Figure:
     figure, axis = plt.subplots(figsize=(7.4, 4.8), layout="constrained")
     axis.errorbar(
         profile.predictor_rank,
         profile.mean_cv_mse,
         yerr=profile.std_cv_mse,
         fmt="o-",
+        color="tab:blue",
+        ecolor="0.55",
         capsize=4,
     )
     axis.scatter(
@@ -286,20 +282,19 @@ def _render_predictor_rank_profile(
     axis.set_xticks(profile.predictor_rank)
     upper = float(np.max(profile.mean_cv_mse + profile.std_cv_mse))
     axis.set_ylim(0.0, max(1.0, 1.05 * upper))
-    axis.grid(axis="y", alpha=0.25)
-    axis.legend()
-    _save_figure(figure, output_path)
+    axis.set_axisbelow(True)
+    axis.grid(axis="y", alpha=0.2)
+    axis.legend(frameon=False)
+    return figure
 
 
-def _render_biplot(
-    structure: LatentStructure,
+def plot_biplot(
+    biplot: BiplotCoordinates,
     *,
     predictor_names: tuple[str, ...],
-    output_path: Path,
-) -> None:
+) -> Figure:
     figure, axis = plt.subplots(figsize=(9.0, 7.0), layout="constrained")
-    # --8<-- [start:render-pulp-biplot]
-    biplot = biplot_coordinates(structure, components=(0, 1))
+
     sample_xy = biplot.sample_coordinates
     predictor_xy = biplot.predictor_coordinates
     axis.scatter(sample_xy[:, 0], sample_xy[:, 1], alpha=0.75, label="Samples")
@@ -328,18 +323,15 @@ def _render_biplot(
     axis.set_title(r"Pulp $\Pi$-PLS score-loading biplot")
     axis.set_aspect("equal", adjustable="datalim")
     axis.margins(0.1)
-    axis.legend()
-    # --8<-- [end:render-pulp-biplot]
-    _save_figure(figure, output_path)
+    axis.legend(frameon=False)
+    return figure
 
 
-def _render_predictor_directions(
+def plot_predictor_directions(
     factors: PiPLSDisplayFactors,
     *,
     predictor_names: tuple[str, ...],
-    output_path: Path,
-) -> None:
-    # --8<-- [start:render-pulp-predictor-directions]
+) -> Figure:
     figure, axis = plt.subplots(figsize=(10.0, 5.4), layout="constrained")
     predictor_positions = np.arange(len(predictor_names))
     n_components = factors.n_components
@@ -357,21 +349,18 @@ def _render_predictor_directions(
     axis.set_xticklabels(predictor_names)
     axis.set_xlabel("Predictor")
     axis.set_ylabel(r"Predictor direction $P_{:k}$")
-    axis.legend()
+    axis.legend(frameon=False)
     axis.tick_params(axis="x", labelrotation=45)
     for label in axis.get_xticklabels():
         label.set_horizontalalignment("right")
-    # --8<-- [end:render-pulp-predictor-directions]
-    _save_figure(figure, output_path)
+    return figure
 
 
-def _render_weighted_response_directions(
+def plot_weighted_response_directions(
     factors: PiPLSDisplayFactors,
     *,
     response_names: tuple[str, ...],
-    output_path: Path,
-) -> None:
-    # --8<-- [start:render-pulp-weighted-response-directions]
+) -> Figure:
     figure, axis = plt.subplots(figsize=(8.2, 5.4), layout="constrained")
     response_positions = np.arange(len(response_names))
     n_components = factors.n_components
@@ -389,115 +378,144 @@ def _render_weighted_response_directions(
     axis.set_xticklabels(response_names)
     axis.set_xlabel("Response")
     axis.set_ylabel(r"Weighted response direction $D_kQ_{:k}$")
-    axis.legend()
+    axis.legend(frameon=False)
     axis.tick_params(axis="x", labelrotation=45)
     for label in axis.get_xticklabels():
         label.set_horizontalalignment("right")
-    # --8<-- [end:render-pulp-weighted-response-directions]
-    _save_figure(figure, output_path)
+    return figure
 
 
-def _render_observed_vs_predicted(
+def plot_response_diagnostics(
     diagnostics: PredictionDiagnostics,
     *,
     response_names: tuple[str, ...],
-    output_path: Path,
-) -> None:
-    # --8<-- [start:render-pulp-observed-vs-predicted]
-    figure, axis = plt.subplots(figsize=(6.4, 5.0), layout="constrained")
-    for response, response_name in enumerate(response_names):
+    residuals: bool = False,
+) -> Figure:
+    """Plot standardized responses or residuals, retaining their provenance."""
+    fitted = diagnostics.prediction_kind == "fitted"
+    estimate_label = "Fitted" if fitted else "Estimated"
+    observed = diagnostics.observed_standardized
+    estimated = diagnostics.estimated_standardized
+    x = estimated if residuals else observed
+    y = diagnostics.residual_standardized if residuals else estimated
+    figure, axis = plt.subplots(figsize=(7.2, 5.4), layout="constrained")
+    markers = ("o", "s", "^", "D", "v", "P", "X", "<")
+    colors = plt.get_cmap("tab10")
+    for response, name in enumerate(response_names):
         axis.scatter(
-            diagnostics.observed_standardized[:, response],
-            diagnostics.predicted_standardized[:, response],
-            label=response_name,
-            alpha=0.75,
+            x[:, response], y[:, response], label=name,
+            color=colors(response), marker=markers[response], s=30,
+            alpha=0.8, linewidths=0.4, edgecolors="white", zorder=2,
         )
-    values = np.concatenate(
-        [
-            diagnostics.observed_standardized.ravel(),
-            diagnostics.predicted_standardized.ravel(),
-        ]
-    )
-    lower = float(values.min())
-    upper = float(values.max())
-    margin = 0.05 * (upper - lower) if upper > lower else 1.0
-    limits = (lower - margin, upper + margin)
-    axis.plot(limits, limits, linewidth=1.0, linestyle="--", color="0.35")
-    axis.set_xlim(limits)
-    axis.set_ylim(limits)
-    axis.set_aspect("equal", adjustable="box")
-    axis.set_xlabel("Observed response (standardized)")
-    axis.set_ylabel("Nested CV-predicted response (standardized)")
-    axis.set_title(
-        r"Pulp $\Pi$-PLS — Nested CV predictions"
-        "\nAveraged OOF; component count chosen on all data"
-    )
-    axis.legend(title="Response", fontsize="small", ncols=2)
-    # --8<-- [end:render-pulp-observed-vs-predicted]
-    _save_figure(figure, output_path)
+    if residuals:
+        axis.axhline(0.0, linestyle="--", color="0.5", linewidth=1.0)
+        axis.set_xlabel(f"{estimate_label} response (standardized)")
+        axis.set_ylabel("Standardized residual")
+    else:
+        lower = min(float(x.min()), float(y.min()))
+        upper = max(float(x.max()), float(y.max()))
+        margin = 0.05 * (upper - lower) if upper > lower else 1.0
+        limits = (lower - margin, upper + margin)
+        axis.plot(limits, limits, "--", color="0.5", linewidth=1.0, zorder=1)
+        axis.set_xlim(limits)
+        axis.set_ylim(limits)
+        axis.set_aspect("equal", adjustable="box")
+        axis.set_xlabel("Observed response (standardized)")
+        axis.set_ylabel(f"{estimate_label} response (standardized)")
+    assessment_label = "Final fit" if fitted else "Conditional nested CV"
+    title = f"Pulp: {assessment_label}"
+    if residuals:
+        title += " residuals"
+    else:
+        title += f"\nMean $R^2$ = {diagnostics.response_r2.mean():.2f}"
+    axis.set_title(title)
+    axis.set_axisbelow(True)
+    axis.grid(alpha=0.2)
+    axis.legend(title="Response", loc="upper left", bbox_to_anchor=(1.02, 1), frameon=False)
+    return figure
 
 
-def _render_oof_response_r2(
+def plot_response_r2(
     diagnostics: PredictionDiagnostics,
     *,
     response_names: tuple[str, ...],
-    output_path: Path,
-) -> None:
-    # --8<-- [start:render-pulp-oof-response-r2]
+) -> Figure:
+    fitted = diagnostics.prediction_kind == "fitted"
     figure, axis = plt.subplots(figsize=(7.4, 5.0), layout="constrained")
     positions = np.arange(len(response_names))
-    axis.bar(positions, diagnostics.response_r2)
+    colors = plt.get_cmap("tab10")
+    axis.bar(positions, diagnostics.response_r2, color=colors(positions))
     axis.axhline(0.0, linewidth=0.8, linestyle="--", color="0.35")
-    axis.set_xticks(positions)
-    axis.set_xticklabels(response_names)
+    axis.set_xticks(positions, response_names, rotation=45, ha="right")
     axis.set_xlabel("Response")
-    axis.set_ylabel(r"Response-wise Nested CV $R^2$")
+    axis.set_ylabel(r"Fitted $R^2$" if fitted else r"Response-wise Nested CV $R^2$")
     axis.set_ylim(*response_r2_ylim(diagnostics.response_r2))
-    axis.set_title(
-        r"Pulp $\Pi$-PLS — Nested CV predictions"
-        "\nAveraged OOF; component count chosen on all data"
+    title = "Final fit" if fitted else "Conditional nested CV"
+    axis.set_title(f"Pulp: {title}")
+    axis.set_axisbelow(True)
+    axis.grid(axis="y", alpha=0.2)
+    return figure
+
+
+def plot_residual_distribution(
+    diagnostics: PredictionDiagnostics,
+) -> Figure:
+    residuals = diagnostics.residual_standardized.ravel()
+    residual_mean = float(np.mean(residuals))
+    residual_std = float(np.std(residuals, ddof=1))
+
+    figure, axis = plt.subplots(layout="constrained", figsize=(7.0, 4.8))
+    axis.hist(
+        residuals,
+        bins=18,
+        density=True,
+        alpha=0.65,
+        label="Standardized residuals",
     )
-    axis.tick_params(axis="x", labelrotation=45)
-    for label in axis.get_xticklabels():
-        label.set_horizontalalignment("right")
-    # --8<-- [end:render-pulp-oof-response-r2]
-    _save_figure(figure, output_path)
+    if residual_std > 0.0:
+        x_values = np.linspace(float(residuals.min()), float(residuals.max()), 300)
+        normal_density = np.exp(
+            -0.5 * ((x_values - residual_mean) / residual_std) ** 2
+        ) / (residual_std * np.sqrt(2.0 * np.pi))
+        axis.plot(
+            x_values,
+            normal_density,
+            linewidth=1.5,
+            label="Matched normal density",
+        )
+    axis.axvline(0.0, linewidth=0.8, linestyle="--", color="0.35")
+    axis.set_xlabel("Standardized residual")
+    axis.set_ylabel("Density")
+    axis.set_title(r"Final $\Pi$-PLS fit: residual distribution")
+    axis.legend()
+    return figure
 
 
-# --8<-- [start:plot-pulp-component-path]
-_plot_component_path(
-    path, selection=None, title=r"Pulp $\Pi$-PLS component path before manual selection",
-    output_path=ANALYSIS_DIR / f"component_path{FIGURE_SUFFIX}",
-)
-# --8<-- [end:plot-pulp-component-path]
-_render_search_domain(search, output_path=ANALYSIS_DIR / f"search_domain{FIGURE_SUFFIX}")
-# --8<-- [start:plot-pulp-selected-component-path]
-_plot_component_path(
-    path, selection=selection, title=r"Pulp $\Pi$-PLS selected component path",
-    output_path=ANALYSIS_DIR / f"selected_component_path{FIGURE_SUFFIX}",
-)
-# --8<-- [end:plot-pulp-selected-component-path]
-_render_predictor_rank_profile(
-    rank_profile, output_path=ANALYSIS_DIR / f"predictor_rank_profile{FIGURE_SUFFIX}",
-)
-_render_observed_vs_predicted(
-    oof_diagnostics, response_names=response_names,
-    output_path=ANALYSIS_DIR / f"observed_vs_predicted{FIGURE_SUFFIX}",
-)
-_render_oof_response_r2(
-    oof_diagnostics, response_names=response_names,
-    output_path=ANALYSIS_DIR / f"oof_response_r2{FIGURE_SUFFIX}",
-)
-_render_biplot(
-    structure, predictor_names=predictor_names,
-    output_path=ANALYSIS_DIR / f"biplot{FIGURE_SUFFIX}",
-)
-_render_predictor_directions(
-    factors, predictor_names=predictor_names,
-    output_path=ANALYSIS_DIR / f"predictor_directions{FIGURE_SUFFIX}",
-)
-_render_weighted_response_directions(
-    factors, response_names=response_names,
-    output_path=ANALYSIS_DIR / f"weighted_response_directions{FIGURE_SUFFIX}",
-)
+ANALYSIS_DIR.mkdir(parents=True, exist_ok=True)
+figures = {
+    "search_domain": plot_search_domain(search),
+    "component_path": plot_component_path(
+        path, selection=selection, title=r"Pulp $\Pi$-PLS component path",
+    ),
+    "predictor_rank_profile": plot_predictor_rank_profile(rank_profile),
+    "observed_vs_predicted": plot_response_diagnostics(
+        oof_diagnostics, response_names=response_names,
+    ),
+    "residuals_vs_predicted": plot_response_diagnostics(
+        oof_diagnostics, response_names=response_names, residuals=True,
+    ),
+    "oof_response_r2": plot_response_r2(oof_diagnostics, response_names=response_names),
+    "biplot": plot_biplot(biplot, predictor_names=predictor_names),
+    "predictor_directions": plot_predictor_directions(factors, predictor_names=predictor_names),
+    "weighted_response_directions": plot_weighted_response_directions(
+        factors, response_names=response_names,
+    ),
+    "final_fit_observed_vs_predicted": plot_response_diagnostics(
+        fitted_diagnostics, response_names=response_names,
+    ),
+    "final_fit_r2": plot_response_r2(fitted_diagnostics, response_names=response_names),
+    "final_fit_residual_distribution": plot_residual_distribution(fitted_diagnostics),
+}
+for name, figure in figures.items():
+    _save_figure(figure, ANALYSIS_DIR / f"{name}{FIGURE_SUFFIX}")
 print(f"Wrote figures to {ANALYSIS_DIR}")

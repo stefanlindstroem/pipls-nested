@@ -211,7 +211,7 @@ arbitrary result-dataclass construction.
 
 Inspection helpers must return finite derived arrays or raise `ValueError`. Display-factor sign
 changes must preserve `P D Q.T`; balanced biplot scaling must preserve the selected `T P.T`
-reconstruction; prediction residuals use `observed - predicted` and response standardization uses
+reconstruction; response residuals use `observed - estimated` and response standardization uses
 observed-response sample scales with `ddof=1`.
 
 ## Numerical review

@@ -42,9 +42,10 @@ The repository distinguishes three analysis stages:
    factorization and the shared PLS-family score, loading, coefficient, biplot, and observation
    quantities. These plots describe the fitted model and are not validation results. Ordinary PLS
    remains a component-path comparator rather than a second post-analysis model.
-3. **Prediction diagnostics.** Observed-versus-predicted and residual displays use predictions
+3. **Prediction diagnostics.** Observed-versus-estimated and residual displays use response estimates
    supplied explicitly by the caller. Every diagnostic records whether the values are fitted,
-   fixed-parameter out-of-fold, selection-conditioned out-of-fold, or external-test predictions.
+   fixed-parameter out-of-fold, selection-conditioned out-of-fold, nested out-of-fold, or external-test.
+   Display terminology follows [Decision 0121](0121-canonical-pipls-terminology.md).
 
 Reusable numerical analysis belongs in the public `pipls.inspection` submodule. It contains pure
 NumPy computations and immutable result objects, with no pandas or Matplotlib dependency. Plotting
@@ -99,8 +100,9 @@ supplied physical axis.
 
 ### Prediction-diagnostic contract
 
-Prediction diagnostics accept observed and predicted responses explicitly. The estimator does not
-retain its training observations for plotting.
+Prediction diagnostics accept observed responses and model-based estimates explicitly.
+The result uses `observed` and `estimated` for the original-unit matrices and `prediction_kind`
+for provenance. The estimator does not retain its training observations for plotting.
 
 Residuals use
 
@@ -129,19 +131,19 @@ R_j^2 = 1 -
 \end{equation}
 
 The provenance label governs its interpretation: fitted-value $R^2$ is descriptive training-fit
-evidence, while OOF or external-test $R^2$ describes those supplied predictions. Prediction
-displays may include standardized observed-versus-predicted values, standardized residuals,
+evidence, while OOF or external-test $R^2$ describes those supplied estimates. Diagnostic
+displays may include standardized observed-versus-estimated values, standardized residuals,
 response-wise standardized RMSE, response-wise $R^2$, and a caller-owned pooled standardized
 residual histogram with a matched normal reference. Such a histogram is descriptive rather than a
 formal normality test.
 
 Real-data examples may calculate fixed-parameter out-of-fold predictions after the user has chosen
 component counts from the same observations. Such results are labeled
-`selection-conditioned OOF predictions`; they are descriptive diagnostics, not unbiased nested-CV
+`selection-conditioned OOF estimates`; they are descriptive diagnostics, not unbiased nested-CV
 or external-test estimates.
 
 The maintained complete real-data workflows use response-wise selection-conditioned OOF $R^2$ as
-the preferred visible scalar prediction diagnostic while retaining standardized RMSE in the public
+the preferred visible scalar response diagnostic while retaining standardized RMSE in the public
 numerical result. Response-wise OOF $R^2$ is calculated from the row-ordered OOF predictions after
 any repeated held-out predictions have been combined per observation; it is not an average of
 fold-wise $R^2$ values. Maintained response-wise $R^2$ bar plots place the upper limit at exactly
@@ -191,7 +193,7 @@ Plotting functions:
 - validate dimensions, labels, selected components, and selected responses.
 
 For real-data analyses, numerical CSV files are canonical and PDFs are views reconstructed from
-those tables. Prediction tables retain original-unit and standardized observed values, predictions,
+those tables. Prediction tables retain original-unit and standardized observed values, estimates,
 residuals, sample identity, response identity, and prediction provenance. The numbered reports
 contain one selected Pi-PLS model, so no redundant model column is stored. Pi-PLS
 response-direction tables retain $q_{jk}$, $D_k$, and $D_kq_{jk}$ separately rather than exporting

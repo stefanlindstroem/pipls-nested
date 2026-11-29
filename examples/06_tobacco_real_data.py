@@ -36,7 +36,6 @@ DISPLAY_COMPONENT_COUNT = 4
 RESPONSES_PER_PAGE = 5
 PREDICTOR_RANK_RELATIVE_TOLERANCE = 0.20
 COMPONENT_RELATIVE_TOLERANCE = 0.20
-CV = KFold(n_splits=5, shuffle=True, random_state=0)
 
 
 def main() -> None:
@@ -51,6 +50,7 @@ def main() -> None:
     )
 
     # Prefer smaller ranks within 20% of the reference CV score magnitude.
+    cv = KFold(n_splits=5, shuffle=True, random_state=0)
     search = PiPLSSearchCV(
         rank_selection=RankSearch(
             search_method="adaptive",
@@ -58,7 +58,7 @@ def main() -> None:
         ),
         component_selection=MinimumCVMSE(relative_tolerance=COMPONENT_RELATIVE_TOLERANCE),
         n_jobs=4,
-        cv=CV,
+        cv=cv,
     ).fit(X, Y)
     path = search.component_path_
     selection = search.selection_
@@ -400,12 +400,12 @@ def _write_prediction_diagnostics_report(
             for response in responses:
                 axes[0].scatter(
                     diagnostics.observed_standardized[:, response],
-                    diagnostics.predicted_standardized[:, response],
+                    diagnostics.estimated_standardized[:, response],
                     label=response_names[response],
                     alpha=0.75,
                 )
                 axes[1].scatter(
-                    diagnostics.predicted_standardized[:, response],
+                    diagnostics.estimated_standardized[:, response],
                     diagnostics.residual_standardized[:, response],
                     label=response_names[response],
                     alpha=0.75,
@@ -413,7 +413,7 @@ def _write_prediction_diagnostics_report(
             identity_values = np.concatenate(
                 [
                     diagnostics.observed_standardized[:, response_array].ravel(),
-                    diagnostics.predicted_standardized[:, response_array].ravel(),
+                    diagnostics.estimated_standardized[:, response_array].ravel(),
                 ]
             )
             identity_lower = float(identity_values.min())
@@ -440,10 +440,10 @@ def _write_prediction_diagnostics_report(
             axes[0].set_xlabel("Observed response (standardized)")
             nested = diagnostics.prediction_kind == "nested_oof"
             cv_label = "Nested CV" if nested else "CV"
-            prediction_label = "Nested CV" if nested else "selection-conditioned CV"
-            axes[0].set_ylabel(f"{cv_label}-predicted response (standardized)")
+            assessment_label = "Nested CV" if nested else "selection-conditioned CV"
+            axes[0].set_ylabel("Estimated response (standardized)")
             axes[1].axhline(0.0, linewidth=1.0, linestyle="--", color="0.35")
-            axes[1].set_xlabel(f"{cv_label}-predicted response (standardized)")
+            axes[1].set_xlabel("Estimated response (standardized)")
             axes[1].set_ylabel("Standardized residual")
             positions = np.arange(len(responses))
             page_response_r2 = diagnostics.response_r2[response_array]
@@ -462,9 +462,9 @@ def _write_prediction_diagnostics_report(
                 axes[0].legend()
                 axes[1].legend()
             figure.suptitle(
-                r"Tobacco $\Pi$-PLS prediction diagnostics — "
+                r"Tobacco $\Pi$-PLS response diagnostics — "
                 f"response page {page_number}/{len(response_pages)} — "
-                f"{prediction_label}"
+                f"{assessment_label}"
             )
             report.savefig(figure)
             plt.close(figure)

@@ -1,7 +1,7 @@
 # Examples
 
 For ordinary use, Π-PLS follows the familiar PLS component-selection workflow: scan
-`n_components` by cross-validation and inspect prediction error against that count. The resulting
+`n_components` by cross-validation and inspect CV-MSE against that count. The resulting
 table or curve is the component path. Π-PLS resolves its retained predictor rank conditionally for
 each component count, so most workflows can treat `n_components` as the main complexity parameter.
 A clear elbow or plateau can motivate a component count; when no clear elbow is present, explicit
@@ -26,8 +26,8 @@ sections first; the longer Matplotlib rendering sections follow.
   values describe full-data calibration fit, not OOF validation.
 - `02_synthetic_path_selection.py`: the short manual-selection workflow. It generates independent
   synthetic train/test data, evaluates and first inspects the unselected component path, chooses a
-  component count and creates one selection, inspects the selected path and conditional
-  predictor-rank profile, refits that selection, and writes four final PDF figures including
+  component count and creates one selection, inspects the conditional predictor-rank profile,
+  refits that selection, and writes three PDF figures including
   independent-test prediction diagnostics.
 
 Run the quick start with:
@@ -79,12 +79,12 @@ independent post-selection assessments. See the [EPV policy](../docs/path_select
 and [selection rules](../docs/path_selection.md#search-owned-selection-rules).
 Sugarcane writes `component_path.pdf`, `pipls_factors.pdf`, `latent_structure.pdf`,
 `coefficients.pdf`, and `prediction_diagnostics.pdf`. Tobacco writes those five figures plus
-`predictor_rank_profile.pdf`. Pulp writes nine representative, single-chart PDFs:
-`search_domain.pdf`, `component_path.pdf`, `selected_component_path.pdf`,
-`predictor_rank_profile.pdf`, `observed_vs_predicted.pdf`, `oof_response_r2.pdf`,
+`predictor_rank_profile.pdf`. Pulp writes twelve single-chart PDFs in `examples/results/pulp_post_analysis/`:
+`search_domain.pdf`, `component_path.pdf`, `predictor_rank_profile.pdf`,
+`observed_vs_predicted.pdf`, `residuals_vs_predicted.pdf`, `oof_response_r2.pdf`,
+`final_fit_observed_vs_predicted.pdf`, `final_fit_r2.pdf`, `final_fit_residual_distribution.pdf`,
 `biplot.pdf`, `predictor_directions.pdf`, and `weighted_response_directions.pdf`.
-The [Pulp tutorial](../docs/tutorials/pulp.md) retains extended residual and calibration
-illustrations. For Tobacco,
+All are shown in the [Pulp tutorial](../docs/tutorials/pulp.md). For Tobacco,
 `prediction_diagnostics.pdf` and `coefficients.pdf` each contain three source-order response pages.
 `make examples` runs every numbered example in filename order, including the slower real-data
 workflows and the four-case three-way PLS-family comparison. It remains separate from `make check`.
@@ -135,8 +135,8 @@ native `cross_validate(search.best_estimator_, X, Y, cv=search.cv_splits_, ...)`
 CV diagnostics. EPV rank is resolved independently in each fit, whereas Tobacco retains the
 selected integer rank and component count. See the [OOF diagnostics contract](../docs/oof_diagnostics.md).
 
-Full-data factor, score, loading, and coefficient figures are interpretive. Prediction and residual
-figures retain explicit provenance. Numbered examples render their figures directly from in-memory
+Full-data factor, score, loading, and coefficient figures are interpretive. Response estimate and
+residual figures retain explicit provenance. Numbered examples render their figures directly from in-memory
 analysis results. Sugarcane derives its strictly increasing wavelength
 coordinate from `data.feature_names`. Tobacco derives its decreasing wavenumber coordinate and all
 thirteen source-order response names from the same immutable dataset result. Generated files under

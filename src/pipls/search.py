@@ -580,7 +580,10 @@ class PiPLSSearchCV(
 
     @available_if(_refit_enabled)  # type: ignore[untyped-decorator]
     def predict(self, X: ArrayLike) -> FloatArray:
-        """Predict with the selected estimator fitted on the complete search input."""
+        """Evaluate the selected estimator fitted on the complete search input.
+
+        Estimates on that input are fitted responses, not independent predictions.
+        """
         check_is_fitted(self, attributes=["best_estimator_"])
         return cast(FloatArray, self.best_estimator_.predict(X))
 

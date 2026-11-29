@@ -46,7 +46,6 @@ def render_quick_start_tutorial_assets(output_dir: Path = DEFAULT_OUTPUT_DIR) ->
     search = example["search"]
     model = example["model"]
     diagnostics = example["diagnostics"]
-    mean_standardized_rmse = example["mean_standardized_rmse"]
 
     manifest = {
         "schema_version": 1,
@@ -61,7 +60,7 @@ def render_quick_start_tutorial_assets(output_dir: Path = DEFAULT_OUTPUT_DIR) ->
             "search_is_exhaustive": search.search_is_exhaustive_,
             "max_predictor_rank": search.max_predictor_rank_,
             "prediction_kind": diagnostics.prediction_kind,
-            "mean_standardized_rmse": mean_standardized_rmse,
+            "mean_response_r2": float(diagnostics.response_r2.mean()),
         },
         "figures": [
             {
