@@ -44,8 +44,10 @@ datasets and their provenance, see the [dataset guide](datasets.md).
 
 Example 03 compares the default `"cross_covariance"` Π-PLS policy, the `"least_squares"` software
 extension, and ordinary PLS while holding the validation splits fixed. It uses the three packaged
-real datasets and one deliberately difficult synthetic case. The comparison provides dataset-specific
-cross-validation evidence for the three methods.
+real datasets and one deliberately difficult synthetic case. Both Π-PLS constructions use
+`RankSearch` to select the predictor rank at each component count (exhaustive for Pulp and
+the synthetic case, adaptive for Sugarcane and Tobacco). Ordinary PLS is evaluated at the same
+component counts as Π-PLS, allowing a comparison of CV-MSE at equal component counts.
 
 The two Π-PLS constructions are described under
 [Response-subspace selection](theory.md#response-subspace-selection). Cross-covariance is the

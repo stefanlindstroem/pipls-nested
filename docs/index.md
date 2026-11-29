@@ -21,7 +21,11 @@ below illustrate this behavior for two datasets included in the package:
 ![Tobacco component-path comparison between Π-PLS and ordinary PLS](assets/generated/home/tobacco_component_parsimony.svg)
 </div>
 
-Both panels use the same seeded five-fold validation splits for Π-PLS and ordinary PLS, and the error bars show the split-to-split standard deviation.
+Both methods use the same seeded five-fold validation splits. Π-PLS uses `RankSearch` to
+select the predictor rank at each component count (exhaustive for Pulp, adaptive for Tobacco).
+Ordinary PLS is evaluated over the same component-count range as Π-PLS: 1–8 for Pulp and
+1–13 for Tobacco. These comparisons show CV-MSE at equal component counts; ordinary PLS
+can also use more components when feasible. Error bars show the split-to-split standard deviation.
 
 These results are dataset-dependent; Π-PLS is not uniformly the lowest-error estimator.
 

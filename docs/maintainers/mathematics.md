@@ -6,8 +6,10 @@ tests must be kept consistent with it. See the [public theory overview](../theor
 
 ## Core notation
 
-Mathematical statements use uppercase $X$ and $Y$ for predictor and response matrices. Python
-estimator signatures retain scikit-learn's `X` and `y` convention, including when `y` is a
+Mathematical statements use $\mathbf{X}$ and $\mathbf{Y}$ for centered, optionally scaled
+predictor and response matrices, and $\mathbf{X}_\mathrm{u}$ and $\mathbf{Y}_\mathrm{u}$ for
+matrices in original units. Python estimator signatures retain scikit-learn's `X` and `y`
+convention, including when `y` is a
 two-dimensional multivariate response matrix. The programming name does not change the
 mathematical object.
 
@@ -20,12 +22,12 @@ italic, for example $D_k$, $D_{kk}$, $P_{:k}$, $s_i$, $r_\Pi$, and $\mathbf{I}_p
 
 | Quantity | Shape | Meaning |
 |---|---:|---|
-| $\mathbf{X}_{\mathrm{cs}}$ | $(n,p)$ | centered, optionally scaled predictors |
-| $\mathbf{Y}_{\mathrm{cs}}$ | $(n,q)$ | centered, optionally scaled responses |
-| $\boldsymbol{\Pi}$ | $(p,r_\Pi)$ | retained predictor basis from the leading right singular vectors of $\mathbf{X}_{\mathrm{cs}}$ |
-| $\mathbf{Z}$ | $(n,r_\Pi)$ | retained predictor scores, $\mathbf{Z}=\mathbf{X}_{\mathrm{cs}}\boldsymbol{\Pi}$ |
+| $\mathbf{X}$ | $(n,p)$ | centered, optionally scaled predictors |
+| $\mathbf{Y}$ | $(n,q)$ | centered, optionally scaled responses |
+| $\boldsymbol{\Pi}$ | $(p,r_\Pi)$ | retained predictor basis from the leading right singular vectors of $\mathbf{X}$ |
+| $\mathbf{Z}$ | $(n,r_\Pi)$ | retained predictor scores, $\mathbf{Z}=\mathbf{X}\boldsymbol{\Pi}$ |
 | $\mathbf{C}$ | $(q,h)$ | orthonormal response basis selected by the configured response-subspace policy |
-| $\mathbf{W}$ | $(r_\Pi,h)$ | least-squares map from $\mathbf{Z}$ to $\mathbf{Y}_{\mathrm{cs}}\mathbf{C}$ |
+| $\mathbf{W}$ | $(r_\Pi,h)$ | least-squares map from $\mathbf{Z}$ to $\mathbf{Y}\mathbf{C}$ |
 | $\mathbf{M}$ | $(r_\Pi,h)$ | left singular vectors of $\mathbf{W}$ |
 | $\mathbf{D}$ | $(h,h)$ | nonnegative diagonal dilation matrix |
 | $\mathbf{N}$ | $(h,h)$ | right singular vectors of $\mathbf{W}$ |
@@ -50,8 +52,8 @@ $\mathbf{Q}\mathbf{Q}^{\mathsf T}$; neither $\mathbf{P}$ nor $\mathbf{Q}$ is its
 projection matrix.
 
 For each $k$, $D_k=D_{kk}$ is the dilation of paired latent mode
-$(P_{:k},D_k,Q_{:k})$. The matrices $\mathbf{X}_{\mathrm{cs}}\mathbf{P}$ and
-$\mathbf{Y}_{\mathrm{cs}}\mathbf{Q}$ contain predictor and response scores. Public
+$(P_{:k},D_k,Q_{:k})$. The matrices $\mathbf{X}\mathbf{P}$ and
+$\mathbf{Y}\mathbf{Q}$ contain predictor and response scores. Public
 `n_components` counts the $h$ paired latent modes, while fitted `predictor_rank_` denotes the realized retained
 predictor-subspace dimension $r_\Pi$.
 
@@ -81,7 +83,7 @@ $s_i>\tau_{\mathrm{X}}$, where
 For the thin SVD
 
 \begin{equation}
-\mathbf{X}_{\mathrm{cs}}
+\mathbf{X}
 =\mathbf{U}_{\mathrm{X}}\mathbf{S}_{\mathrm{X}}\mathbf{V}_{\mathrm{X}}^{\mathsf T},
 \end{equation}
 
@@ -93,18 +95,18 @@ and predictor decomposition are
 \end{equation}
 
 \begin{equation}
-\mathbf{X}_{\mathrm{cs}}
+\mathbf{X}
 =
-\mathbf{X}_{\mathrm{cs}}\boldsymbol{\Pi}\boldsymbol{\Pi}^{\mathsf T}
+\mathbf{X}\boldsymbol{\Pi}\boldsymbol{\Pi}^{\mathsf T}
 +
-\mathbf{X}_{\mathrm{cs}}
+\mathbf{X}
 (\mathbf{I}_p-\boldsymbol{\Pi}\boldsymbol{\Pi}^{\mathsf T}).
 \end{equation}
 
 Set
 
 \begin{equation}
-\mathbf{Z}=\mathbf{X}_{\mathrm{cs}}\boldsymbol{\Pi}.
+\mathbf{Z}=\mathbf{X}\boldsymbol{\Pi}.
 \end{equation}
 
 The configured `response_subspace` policy selects an orthonormal response basis satisfying
@@ -118,12 +120,12 @@ For the default peer-reviewed policy, `"cross_covariance"`, the response basis s
 \begin{equation}
 \max_{\mathbf{C}^{\mathsf T}\mathbf{C}=\mathbf{I}_h}
 \left\|
-\mathbf{Z}^{\mathsf T}\mathbf{Y}_{\mathrm{cs}}\mathbf{C}
+\mathbf{Z}^{\mathsf T}\mathbf{Y}\mathbf{C}
 \right\|_{\mathrm{F}}^2.
 \end{equation}
 
 One optimum is formed by the leading $h$ right singular vectors of
-$\mathbf{Z}^{\mathsf T}\mathbf{Y}_{\mathrm{cs}}$.
+$\mathbf{Z}^{\mathsf T}\mathbf{Y}$.
 
 For the software-only `"least_squares"` policy, which is not part of the peer-reviewed companion
 publication, choose $\mathbf{C}$ and $\mathbf{W}$ jointly by
@@ -134,7 +136,7 @@ publication, choose $\mathbf{C}$ and $\mathbf{W}$ jointly by
 \arg\min_{\substack{\mathbf{C}^{\mathsf T}\mathbf{C}=\mathbf{I}_h\\
 \mathbf{W}\in\mathbb{R}^{r_\Pi\times h}}}
 \left\|
-\mathbf{Y}_{\mathrm{cs}}-\mathbf{Z}\mathbf{W}\mathbf{C}^{\mathsf T}
+\mathbf{Y}-\mathbf{Z}\mathbf{W}\mathbf{C}^{\mathsf T}
 \right\|_{\mathrm{F}}^2.
 \end{equation}
 
@@ -145,13 +147,13 @@ With $\mathbf{P}_{\mathbf{Z}}=\mathbf{Z}\mathbf{Z}^{+}$, eliminating $\mathbf{W}
 =
 \arg\max_{\mathbf{C}^{\mathsf T}\mathbf{C}=\mathbf{I}_h}
 \operatorname{tr}\left[
-\mathbf{C}^{\mathsf T}\mathbf{Y}_{\mathrm{cs}}^{\mathsf T}
-\mathbf{P}_{\mathbf{Z}}\mathbf{Y}_{\mathrm{cs}}\mathbf{C}
+\mathbf{C}^{\mathsf T}\mathbf{Y}^{\mathsf T}
+\mathbf{P}_{\mathbf{Z}}\mathbf{Y}\mathbf{C}
 \right].
 \end{equation}
 
 This is the rank-$h$ reduced-rank-regression response subspace for regression of
-$\mathbf{Y}_{\mathrm{cs}}$ on the retained predictor coordinates $\mathbf{Z}$. For fixed
+$\mathbf{Y}$ on the retained predictor coordinates $\mathbf{Z}$. For fixed
 $(h,r_\Pi)$, its training residual cannot exceed that of the cross-covariance policy, apart from
 numerical tolerance. The two policies have the same fitted regression map when $q=1$ and when the
 complete response space is retained with $h=q\le r_\Pi$.
@@ -161,7 +163,7 @@ Solve
 \begin{equation}
 \mathbf{Z}\mathbf{W}
 \approx
-\mathbf{Y}_{\mathrm{cs}}\mathbf{C}
+\mathbf{Y}\mathbf{C}
 \end{equation}
 
 by minimum-norm least squares, then factor
@@ -193,9 +195,9 @@ The resulting invariants are
 and the diagonal latent relation is
 
 \begin{equation}
-\mathbf{Y}_{\mathrm{cs}}\mathbf{Q}
+\mathbf{Y}\mathbf{Q}
 =
-\mathbf{X}_{\mathrm{cs}}\mathbf{P}\mathbf{D}
+\mathbf{X}\mathbf{P}\mathbf{D}
 +
 \mathbf{E}_\Pi.
 \end{equation}
@@ -213,7 +215,7 @@ The centered/scaled regression map is
 Fitted values must agree under both factorizations:
 
 \begin{equation}
-\mathbf{X}_{\mathrm{cs}}\mathbf{B}_{\mathrm{cs}}
+\mathbf{X}\mathbf{B}_{\mathrm{cs}}
 =
 \mathbf{Z}\mathbf{W}\mathbf{C}^{\mathsf T}.
 \end{equation}
@@ -266,5 +268,5 @@ See the [rank formula](../path_selection.md#epv-policy). For data-dependent loca
 $r_\Pi^{(j)}(h)=\max(h,r_{\Pi,0}^{(j)})$, where $r_{\Pi,0}^{(j)}$ is the valid local
 policy result. The component ceiling is $\min(q,r_{\Pi,\mathrm{hard}})$; the local
 heuristic cap constrains only the baseline.
-`RankSearch` instead evaluates integer-rank candidates over the admissible triangular surface, and
+`RankSearch` instead evaluates candidates over the admissible integer-rank domain, and
 `FixedRank` prescribes a single integer rank. EPV does not cap integer-rank optimization.

@@ -4,7 +4,7 @@
 [![Documentation](https://github.com/stefanlindstroem/pipls/actions/workflows/documentation.yml/badge.svg)](https://github.com/stefanlindstroem/pipls/actions/workflows/documentation.yml)
 [![Python ≥3.10](https://img.shields.io/badge/Python-%E2%89%A53.10-3776AB?logo=python&logoColor=white)](docs/compatibility.md)
 [![License: BSD 3-Clause](https://img.shields.io/badge/License-BSD%203--Clause-4C1.svg)](LICENSE)
-[![DOI](https://img.shields.io/badge/DOI-article-007396.svg)](https://doi.org/10.1016/j.compchemeng.2026.109913)
+[![DOI](https://img.shields.io/badge/DOI-article-109913.svg)](https://doi.org/10.1016/j.compchemeng.2026.109913)
 
 ## Overview
 
@@ -20,7 +20,7 @@ uniformly the lowest-error estimator. Each latent mode links one predictor direc
 one response direction through a non-negative coupling strength, supporting both prediction and
 direct, mode-wise interpretation.
 
-![PiPLS fitted geometry: predictor variables combine into predictor directions, each predictor direction is paired one-to-one with a response direction through a scalar dilation, and the response directions combine into predicted responses.](docs/assets/figures/pipls_model_overview.svg)
+![PiPLS fitted geometry: predictor variables combine into predictor directions, each predictor direction is paired one-to-one with a response direction through a scalar dilation, and the response directions combine into estimated responses.](docs/assets/figures/pipls_model_overview.svg)
 
 ## Why Π-PLS?
 

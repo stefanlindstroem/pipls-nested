@@ -28,8 +28,9 @@ the regression coefficients and $\mathbf{E}$ the residuals.
   response variables.
 
 These dimensions can be prescribed with [`PiPLSRegression`](api/regression.md) or selected
-using [`PiPLSSearchCV`](api/path.md). The search evaluates candidate models by cross-validation,
-using response-standardized mean squared error (CV-MSE) by default. See
+using [`PiPLSSearchCV`](api/path.md). By default, the search resolves the predictor rank using
+the EPV heuristic and selects the component count by response-standardized cross-validation
+mean squared error (CV-MSE). With `RankSearch`, it also selects the predictor rank by CV. See
 [Path and selection](path_selection.md) for the available selection policies.
 
 ## From data assembly to prediction and interpretation
@@ -47,14 +48,14 @@ flowchart TD
     in their physical units`"]
 
     data --> selection["`**Model selection**
-    Determine model structural dimensions
-    using cross-validation`"]
+    Determine structural dimensions
+    using the rank policy and CV`"]
 
     selection --> diagnostics["`**Predictive assessment and diagnostics**
-    Estimate prediction errors on unseen data`"]
+    Assess error on held-out data`"]
 
     diagnostics --> fit["`**Final fit**
-    Fit the selected model to all available data`"]
+    Fit the selected model to all development data`"]
 
     fit --> prediction["`**Prediction**
     Predict responses for new observations
@@ -66,7 +67,8 @@ flowchart TD
 
 Use diagnostic plots of held-out predictions and residuals to assess the suitability of the
 modeling procedure. When dimensions are selected by cross-validation, use nested cross-validation
-or an independent test set for independent predictive assessment. Centering and scaling statistics
+or an independent test set for independent predictive assessment. In nested CV, repeat the
+data-dependent selection steps within each outer training partition. Centering and scaling statistics
 are learned separately within each fit; do not center or scale the full dataset before
 cross-validation. See [OOF diagnostics](oof_diagnostics.md) for details.
 

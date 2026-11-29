@@ -1,9 +1,10 @@
 # PiPLSSearchCV
 
-`PiPLSSearchCV` selects structural dimensions by cross-validation. The search evaluates
-admissible component counts $h$ (`n_components`) and resolves the predictor rank using
-the configured rank policy. Use [`PiPLSRegression`](regression.md) to fit a model with
-prescribed structural dimensions.
+`PiPLSSearchCV` evaluates admissible component counts $h$ (`n_components`) by cross-validation
+and resolves the predictor rank using the configured rank policy. The default EPV policy uses
+training sample size and feasibility bounds, with adjustment for the component count;
+`RankSearch` selects the rank by CV at each component count. Use
+[`PiPLSRegression`](regression.md) to fit a model with prescribed structural dimensions.
 
 `fit()` evaluates the candidates, selects a configuration from the component path, and
 by default fits the selected model on all supplied data. `best_estimator_` stores this

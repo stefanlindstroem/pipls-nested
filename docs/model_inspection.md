@@ -128,9 +128,10 @@ Causal interpretation and variable importance require separate evidence.
 `prediction_diagnostics()` takes observed responses and model-based estimates explicitly and
 requires a provenance label. The result stores them as `observed` and `estimated`
 in original units, with `residual` equal to observed minus estimated. Standardization uses
-centers and sample standard deviations calculated from the observed responses. Selection-conditioned
-CV estimates remain descriptive post-selection diagnostics rather than an independent estimate of
-future performance.
+centers and sample standard deviations calculated from the observed responses. Constant observed
+response columns raise `ValueError`, since their standardized values and $R^2$ are undefined.
+Selection-conditioned CV estimates remain descriptive post-selection diagnostics rather than an
+independent estimate of future performance.
 
 ### Observed responses versus model outputs { #observed-versus-predicted }
 
@@ -192,12 +193,17 @@ respective validation protocols.
 
 ## Observation diagnostics { #observation-diagnostics }
 
-`observation_diagnostics()` returns squared score distance from the fitted training-score
-center and squared X-reconstruction residual from the model's public
-transform/inverse-transform round trip. Large values indicate observations that are distant in
-fitted score space, poorly reconstructed in predictor space, or both. The returned distances
-are descriptive quantities. Theoretical limits, outlier classification, and contribution
-analysis are outside this interface.
+`observation_diagnostics()` returns two quantities for each observation:
+
+- `score_distance`: squared Mahalanobis distance from the fitted training-score center, using
+  the Moore–Penrose pseudoinverse of the training-score covariance matrix.
+- `x_reconstruction_residual`: squared Euclidean norm of the difference between the supplied
+  predictors and their reconstruction through `inverse_transform(transform(X))`. This is measured
+  in the estimator input coordinates and depends on the scales of the supplied predictors.
+
+Large values indicate observations that are distant in fitted score space, poorly reconstructed
+in predictor space, or both. The returned distances are descriptive quantities. Theoretical
+limits, outlier classification, and contribution analysis are outside this interface.
 
 ::: pipls.inspection.ObservationDiagnostics
     options:

@@ -242,7 +242,7 @@ Place the principal modeling workflow before lengthy local rendering helpers.
 
 For maintained figures, use `Standardized CV-MSE (±1 SD)` for mean fold MSE with standard-deviation
 bars, or `Standardized CV-MSE` without bars. Use `Number of components` and `Predictor rank`
-for the two model-complexity coordinates (symbols may be appended). MSE ordinate limits start at
+for the two structural dimensions (symbols may be appended). MSE ordinate limits start at
 zero and extend to at least one, including the upper error bars and any selection thresholds with
 5% headroom (the minimum upper limit is one). Exhaustive search-domain heatmaps use integer
 cells, a masked light-gray inadmissible region, and a labeled continuous color scale.

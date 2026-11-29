@@ -29,8 +29,11 @@ criteria are defined under [Response-subspace selection](../theory.md#response-s
 default to `True`; centering remains part of every fit. See
 [Prediction in original units](../theory.md#prediction-in-original-units) for the coefficient and
 intercept transformation. `score()` returns the arithmetic mean of the response-wise $R^2$
-values. See [search scoring](../path_selection.md#scoring-and-conditioned-path-selection)
-for the corresponding search interface.
+values, using the scikit-learn convention of 1 for perfectly estimated constant responses
+and 0 for other estimates of constant responses when scoring at least two observations.
+For a single observation, `score()` returns `NaN` and emits `UndefinedMetricWarning`. See
+[search scoring](../path_selection.md#scoring-and-conditioned-path-selection) for the corresponding
+search interface.
 
 ::: pipls.PiPLSRegression
     options:

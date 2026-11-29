@@ -83,7 +83,10 @@ tries summing contributions divided by their coverage counts, raising `ValueErro
 averages are still nonfinite. Uncovered rows have count zero and NaN estimates.
 `has_complete_oof_coverage` indicates whether every row has an out-of-fold estimate.
 `pooled_oof_r2` computes the arithmetic mean of response-wise $R^2$ values from the averaged
-estimates on covered rows; it returns `None` for fewer than two covered observations.
+estimates on covered rows; it returns `None` for fewer than two covered observations. Both
+pooled and foldwise $R^2$ use the scikit-learn convention of 1 for perfectly estimated constant
+responses and 0 for other estimates of constant responses. In contrast, `prediction_diagnostics()`
+requires nonconstant observed response columns.
 
 ## Prediction diagnostics and interpretation { #oof-prediction-diagnostics }
 

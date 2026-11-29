@@ -21,6 +21,8 @@ The generating model contains two shared directions, two predictor-specific dire
 response-specific direction. Thus two shared modes relate the predictor and response blocks,
 and the predictor block contains four structured directions. The 120 training observations are
 used for selection and fitting; the remaining 60 are reserved for independent predictive assessment.
+Both partitions share the same latent loading matrices, with independent realizations of latent
+scores and noise for each observation.
 
 ## Perform model search
 
@@ -69,7 +71,8 @@ The figure plots `rank_profile.mean_cv_mse` against `rank_profile.predictor_rank
 from `rank_profile.std_cv_mse`. The orange diamond marks `rank_profile.selection`, the selected
 rank for two components.
 
-Due to noise, the selected rank is five, although four predictor directions were used to generate the data. See [Path and selection](../path_selection.md) for alternative selection policies.
+The selected rank is five, while the noise-free predictor signal has rank four. See
+[Path and selection](../path_selection.md) for alternative selection policies.
 
 ## Fit the selected model
 

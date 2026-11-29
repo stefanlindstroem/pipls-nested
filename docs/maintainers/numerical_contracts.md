@@ -196,10 +196,11 @@ exactly reproducible for full-data-refit compatibility validation.
 Native `cross_validate()` clones the estimator per split;
 `OOFReport.from_cv_results()` extracts evidence without refitting. Predictive searches repeat
 selection within each training partition; regression configurations do not. Passing the selected
-model and `cv=search.cv_splits_` explicitly reuses the original splits with fixed integer
-complexity. Local rank policies are resolved again only when evaluating the search. See [OOF diagnostics](../oof_diagnostics.md) for the canonical report and metric
-contracts. Covered rows are finite; uncovered rows are NaN with zero count. Foldwise R2 is None
-for singleton folds; ordinary inner-search R2 scoring rejects singleton validation splits.
+model and `cv=search.cv_splits_` explicitly reuses the original splits with fixed component count
+and predictor rank. Local rank policies are resolved again only when evaluating the search. See
+[OOF diagnostics](../oof_diagnostics.md) for the canonical report and metric contracts.
+Covered rows are finite; uncovered rows are NaN with zero count. Foldwise R2 is None for singleton
+folds; ordinary inner-search R2 scoring rejects singleton validation splits.
 
 ## Immutable public results
 

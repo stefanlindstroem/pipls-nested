@@ -3,7 +3,7 @@
 For ordinary use, Π-PLS follows the familiar PLS component-selection workflow: scan
 `n_components` by cross-validation and inspect CV-MSE against that count. The resulting
 table or curve is the component path. Π-PLS resolves its retained predictor rank conditionally for
-each component count, so most workflows can treat `n_components` as the main complexity parameter.
+each component count, so most workflows can treat `n_components` as the main structural dimension.
 A clear elbow or plateau can motivate a component count; when no clear elbow is present, explicit
 relative tolerances provide a transparent parsimony policy. Example 06 demonstrates separate 20%
 predictor-rank and component-count tolerances. See the
@@ -11,8 +11,8 @@ predictor-rank and component-count tolerances. See the
 [served example catalogue](../docs/examples.md). For the
 mathematical construction, see `docs/theory.md`.
 
-The examples are arranged by user task rather than by implementation complexity. Each numbered
-script is self-contained: it explains its data, purpose, and printed or written results without
+The examples are arranged by user task. Each numbered script is self-contained: it explains its
+data, purpose, and printed or written results without
 assuming familiarity with a publication. Start with the package-owned Pulp quick start, then move
 to synthetic data, explicit comparison, or the complete real-data workflows. The complete
 workflows are intentionally more extensive than ordinary estimator use. Read their modeling
@@ -84,7 +84,8 @@ Sugarcane writes `component_path.pdf`, `pipls_factors.pdf`, `latent_structure.pd
 `observed_vs_predicted.pdf`, `residuals_vs_predicted.pdf`, `oof_response_r2.pdf`,
 `final_fit_observed_vs_predicted.pdf`, `final_fit_r2.pdf`, `final_fit_residual_distribution.pdf`,
 `biplot.pdf`, `predictor_directions.pdf`, and `weighted_response_directions.pdf`.
-All are shown in the [Pulp tutorial](../docs/tutorials/pulp.md). For Tobacco,
+The search-domain figure is shown in [Path and selection](../docs/path_selection.md#search-bounds);
+the other eleven figures are shown in the [Pulp tutorial](../docs/tutorials/pulp.md). For Tobacco,
 `prediction_diagnostics.pdf` and `coefficients.pdf` each contain three source-order response pages.
 `make examples` runs every numbered example in filename order, including the slower real-data
 workflows and the four-case three-way PLS-family comparison. It remains separate from `make check`.
@@ -132,8 +133,9 @@ count and does not remove bias from a count chosen using the full dataset.
 
 The spectral examples instead fit a final model with `search.fit(X, Y)` and use
 native `cross_validate(search.best_estimator_, X, Y, cv=search.cv_splits_, ...)` for selection-conditioned
-CV diagnostics. EPV rank is resolved independently in each fit, whereas Tobacco retains the
-selected integer rank and component count. See the [OOF diagnostics contract](../docs/oof_diagnostics.md).
+CV diagnostics. Both examples hold the selected component count and final integer predictor
+rank fixed during this assessment. Sugarcane resolves EPV ranks within the original search and
+its full-data refit. See [OOF diagnostics](../docs/oof_diagnostics.md).
 
 Full-data factor, score, loading, and coefficient figures are interpretive. Response estimate and
 residual figures retain explicit provenance. Numbered examples render their figures directly from in-memory

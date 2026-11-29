@@ -24,10 +24,11 @@ datasets](../datasets.md) describes their provenance, licensing, adaptation, and
 
 ## Synthetic generator
 
-The generator distinguishes three latent roles. Its data model is
+The generator distinguishes three latent roles. Its data model for the raw, uncentered and
+unscaled matrices $\mathbf{X}_\mathrm{u}$ and $\mathbf{Y}_\mathrm{u}$ is
 
 \begin{equation}
-\mathbf{X}
+\mathbf{X}_\mathrm{u}
 =
 \boldsymbol{\Lambda}_{\mathrm{p}}\mathbf{L}_{\mathrm{p}}
 +
@@ -35,7 +36,7 @@ The generator distinguishes three latent roles. Its data model is
 +
 \boldsymbol{\varepsilon}_{\mathrm{X}},
 \qquad
-\mathbf{Y}
+\mathbf{Y}_\mathrm{u}
 =
 \boldsymbol{\Lambda}_{\mathrm{s}}\mathbf{L}_{\mathrm{sr}}
 +
@@ -44,12 +45,11 @@ The generator distinguishes three latent roles. Its data model is
 \boldsymbol{\varepsilon}_{\mathrm{Y}}.
 \end{equation}
 
-The figure illustrates this equation: predictor-specific directions contribute only to
-$\mathbf{X}$, shared directions contribute to both $\mathbf{X}$ and $\mathbf{Y}$, and
-response-specific directions contribute only to $\mathbf{Y}$. Independent noise is added to the two
-observed blocks.
+Predictor-specific directions contribute to the predictor block, shared directions contribute to
+both blocks, and response-specific directions contribute to the response block. Independent noise
+is added to both blocks.
 
-![Latent roles in the synthetic generator: predictor-specific variation contributes only to X, shared variation contributes to both X and Y, and response-specific variation contributes only to Y.](../assets/figures/latent_geometry_generator.svg){ style="width: 100%; height: auto;" }
+![Latent roles in the synthetic generator: predictor-specific variation contributes only to the raw predictor matrix, shared variation contributes to both raw matrices, and response-specific variation contributes only to the raw response matrix.](../assets/figures/latent_geometry_generator.svg){ style="width: 100%; height: auto;" }
 
 `n_predictor_specific`, `n_shared`, and `n_response_specific` set the three latent dimensions.
 Every latent-score and loading entry is an independent standard-normal draw. Predictor and

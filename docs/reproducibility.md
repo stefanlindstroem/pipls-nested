@@ -68,10 +68,14 @@ and pipeline transformers separately; the synthetic generator retains its intege
 Centering and optional scaling are integral to `PiPLSRegression.fit`. The Boolean parameters
 `scale_x` and `scale_y` independently control predictor and response scaling; both default to `True`.
 `PiPLSSearchCV` clones the complete fixed estimator or supported pipeline inside every training fold,
-so each candidate learns statistics only from that fold. A subsequent
-`search.fit_selected(X, Y, ...)` call fits one selected $(h,r_\Pi)$ pair on the complete supplied training
-set, so centering and any enabled estimator or pipeline scaling are learned again from that full
-data. Learned scaling must not be fitted globally before CV.
+so each candidate regression learns its fitted parameters only from that fold. The common search
+domain is established from all training partitions and the complete search input; see
+[Search domain](path_selection.md#search-bounds). A subsequent
+`search.fit_selected(X, Y, ...)` call fits the selected component count on the complete supplied
+training set. It retains a selected integer predictor rank or resolves the saved local rank policy
+again, including the component-count adjustment. Different training data can therefore yield a
+different rank under a local policy. Centering and any enabled estimator or pipeline scaling are
+learned again from the supplied training data. Learned scaling must not be fitted globally before CV.
 
 Record `response_subspace` as part of every model-fitting protocol. The package default
 [`"cross_covariance"` response-subspace construction](theory.md#response-subspace-selection) is the
@@ -82,11 +86,10 @@ materialize one validation protocol and reuse the same split indices for both se
 differences are not confounded with resampling variation. Record the policy together with scaling,
 rank-search policy, component-selection rule, and random seeds.
 
-Maintained examples that use one ordinary five-fold regression partition specify
-`KFold(n_splits=5, shuffle=True, random_state=0)` rather than relying on the package default. The
-complete Pulp workflow instead uses ten seeded repetitions of five-fold CV. These choices avoid fold
-assignments determined by file row order, and every stochastic maintained partition has an explicit
-seed.
+The quick-start example uses the package default, unshuffled five-fold CV. The other maintained
+examples using a single five-fold partition use `KFold(n_splits=5, shuffle=True, random_state=0)`.
+The complete Pulp workflow uses ten seeded repetitions of five-fold CV at both selection and
+assessment levels. Every stochastic maintained CV protocol has an explicit seed.
 
 ## Synthetic validation
 

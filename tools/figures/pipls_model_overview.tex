@@ -88,7 +88,7 @@
   \node[text=textgray!72] (qdots) at (6.35,-0.35) {$\vdots$};
   \node[response mode] (qh) at (6.35,-1.15) {$\mathbf{q}_h$};
 
-  % Predicted response variables.
+  % Estimated response variables.
   \node[response observed] (y1) at (9.60, 1.25) {};
   \node[response observed] (y2) at (9.60, 0.55) {};
   \node[response observed] (y3) at (9.60,-0.15) {};
@@ -101,7 +101,7 @@
     }
   }
 
-  % Each response direction contributes to the predicted responses.
+  % Each response direction contributes to the estimated responses.
   \foreach \qnode in {q1,q2,qh}{
     \foreach \ynode in {y1,y2,y3,y4}{
       \draw[fan] (\qnode.east) -- (\ynode.west);
@@ -118,7 +118,7 @@
   \node[heading] at (3.25,2.62) {Predictor\\[-2pt]directions\\[-1pt]$\mathbf{P}$};
   %\node[annotation] at (3.25,1.44) {retained panorama\\[-2pt] rank $r_\pi$};
   \node[heading] at (6.35,2.62) {Response\\[-2pt]directions\\[-1pt]$\mathbf{Q}$};
-  \node[heading] at (9.60,2.62) {Predicted\\[-2pt]responses\\[-1pt]$\widehat{\mathbf{Y}}$};
+  \node[heading] at (9.60,2.62) {Estimated\\[-2pt]responses\\[-1pt]$\widehat{\mathbf{Y}}$};
 
   \draw[decorate,decoration={brace,mirror,amplitude=6pt},line width=0.75pt,draw=textgray!80]
     (2.52,-1.72) -- (7.08,-1.72)

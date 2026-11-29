@@ -67,7 +67,7 @@ rank domain, the admissible integer pairs are
 \{(h,r_\Pi)\in\mathbb{N}^2:1\le h\le \min(q,r_{\Pi,\mathrm{max}}),\ h\le r_\Pi\le r_{\Pi,\mathrm{max}}\}.
 \end{equation}
 
-The domain $\mathcal{D}$ is triangular: increasing $h$ removes all predictor ranks below $h$.
+Increasing $h$ removes all predictor ranks below $h$ from the domain.
 `RankSearch()` uses every feasible integer $r_\Pi$ in this domain, and
 `MinimumCVMSE()` or `BestScore()` uses every feasible integer $h$. Explicit component or predictor-rank
 values restrict this domain after the same feasibility checks. Explicit candidate sequences must
@@ -83,8 +83,10 @@ mean response-standardized CV-MSE. Gray cells violate $r_\Pi\ge h$.
 
 The search establishes these feasibility bounds before evaluating candidates, using all
 training partitions and the complete search input (even with `refit=False`). Each partition
-retains its own fitted preprocessing parameters. In nested CV, the complete search input
-is the outer training partition.
+retains its own fitted preprocessing parameters. The inner CV path provides selection evidence
+within this common domain. To assess the search procedure by nested CV, the domain is established
+again using only the corresponding outer training partition and its inner training partitions.
+See [OOF diagnostics](oof_diagnostics.md) for predictive assessment.
 
 ## Exhaustive search and selection { #exhaustive-search-and-selection }
 
@@ -143,9 +145,9 @@ the negative-MSE special case.
 
 The next figure applies the same rule to the already evaluated Pulp surface. To make the mechanism
 visible, it uses a deliberately generous 15% relative predictor-rank tolerance and no absolute cap.
-Open circles mark the minimum reference rank at each $h$; diamonds mark the smallest qualifying rank. This
-illustrative tolerance does not require another exhaustive CV run because candidate evaluation is
-independent of the tolerance.
+Black circles with white outlines mark the minimum reference rank at each $h$; orange diamonds
+mark the smallest qualifying rank. Candidate evaluation is independent of the tolerance, so the
+illustration reuses the exhaustive CV results.
 
 ![Pulp conditional predictor-rank selection](assets/generated/pulp/conditioned_search_domain.svg)
 
@@ -195,13 +197,14 @@ even when a different scorer is configured.
 ## EPV-based predictor-rank selection { #epv-policy }
 
 The EPV-inspired heuristic chooses a predictor rank according to the number of available
-training observations. The parameter `samples_per_rank` ($c$) specifies the approximate
-number of observations per retained predictor direction. For $n$ training observations,
+training observations. The parameter `samples_per_rank` ($c$) sets the nominal
+observations-per-direction ratio for the baseline rank. For $n$ training observations,
 the nominal rank is $\lceil n/c\rceil$ (rounded upward to an integer).
 
-A larger $c$ gives a smaller retained predictor subspace. The software default is $c=10$
-for all sample sizes. The [companion paper](citation.md#companion-paper) uses $c=5$ for $n\leq60$ and
-$c=10$ otherwise. The heuristic aims to retain a broad predictor subspace with adequate
+Increasing $c$ reduces or preserves the nominal rank. The software default is $c=10$
+for all sample sizes. The parameter must be finite and greater than one. Search fitting emits
+`PredictorRankSupportWarning` for valid values below five. The
+[companion paper](citation.md#companion-paper) uses $c=5$ for $n\leq60$ and $c=10$ otherwise. The heuristic aims to retain a broad predictor subspace with adequate
 sample support; it is a truncation rule rather than an intrinsic-rank estimate.
 
 ![Nominal EPV rank for five and ten samples per rank](assets/generated/pulp/epv_nominal_rank.svg)
@@ -225,8 +228,9 @@ components and rank $h$ for larger component counts, provided they are feasible.
 ![Component-count adjustment of an EPV baseline rank of four](assets/generated/pulp/epv_component_adjustment.svg)
 
 This adjustment is silent, even when the adjusted rank exceeds the EPV recommendation
-or `EPVRank.max_rank`. The cap limits the baseline only. The response dimension and the
-[hard predictor-rank ceiling](#search-bounds) determine the admissible component counts.
+or `EPVRank.max_rank`. The cap limits the baseline only. The actual observations-per-direction
+ratio can be smaller than $c$ because of rounding or this adjustment. The response dimension
+and the [hard predictor-rank ceiling](#search-bounds) determine the admissible component counts.
 Infeasible component counts and invalid local-policy outputs raise errors.
 
 ### EPV within cross-validation
@@ -275,9 +279,11 @@ Choose a rank policy according to how the retained predictor subspace should be 
 | User-defined callable | Resolve a baseline rank from the training predictor information. |
 
 `EPVRank()` is the default. A prescribed rank is useful when prior knowledge supports a
-particular predictor-subspace dimension. Use `RankSearch` to investigate sensitivity to
-predictor rank and select from the evaluated ranks. For example,
-`RankSearch(candidates=[4, 6, 8, 10])` restricts the candidate set. A singleton candidate set
+particular predictor-subspace dimension. `RankSearch` selects the rank using CV evidence
+without requiring the user to prescribe a rank or sample-size heuristic. To investigate
+sensitivity to predictor rank after an EPV search, run a separate `RankSearch` at the
+component count of interest and inspect its `predictor_rank_profile(h)`. To restrict the
+candidate set, use, for example, `RankSearch(candidates=[4, 6, 8, 10])`. A singleton candidate set
 still provides rank-search evidence. Fixed and searched integer ranks must satisfy the
 [search domain](#search-bounds) in every partition.
 
