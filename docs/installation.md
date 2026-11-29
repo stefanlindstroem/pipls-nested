@@ -5,9 +5,11 @@ dependencies do not interfere with other projects.
 
 ## Install the package
 
-From the repository root:
+Clone the repository and install the package:
 
 ```bash
+git clone https://github.com/stefanlindstroem/pipls-nested.git
+cd pipls-nested
 python3 -m venv .venv
 source .venv/bin/activate
 python -m pip install .
@@ -38,4 +40,4 @@ Continue with the [quick start](tutorials/quick_start.md) to load an included da
 model, and inspect fitted responses. For the overall modeling process, see
 [The Π-PLS workflow](workflow.md). Contributors should instead follow the editable development setup in
 the repository's
-[`CONTRIBUTING.md`](https://github.com/stefanlindstroem/pipls/blob/main/CONTRIBUTING.md).
+[`CONTRIBUTING.md`](https://github.com/stefanlindstroem/pipls-nested/blob/main/CONTRIBUTING.md).

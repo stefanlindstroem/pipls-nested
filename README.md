@@ -1,7 +1,7 @@
 # Π-PLS: A compact and interpretable model with paired latent directions
 
-[![Tests](https://github.com/stefanlindstroem/pipls/actions/workflows/tests.yml/badge.svg)](https://github.com/stefanlindstroem/pipls/actions/workflows/tests.yml)
-[![Documentation](https://github.com/stefanlindstroem/pipls/actions/workflows/documentation.yml/badge.svg)](https://github.com/stefanlindstroem/pipls/actions/workflows/documentation.yml)
+[![Tests](https://github.com/stefanlindstroem/pipls-nested/actions/workflows/tests.yml/badge.svg)](https://github.com/stefanlindstroem/pipls-nested/actions/workflows/tests.yml)
+[![Documentation](https://github.com/stefanlindstroem/pipls-nested/actions/workflows/documentation.yml/badge.svg)](https://github.com/stefanlindstroem/pipls-nested/actions/workflows/documentation.yml)
 [![Python ≥3.10](https://img.shields.io/badge/Python-%E2%89%A53.10-3776AB?logo=python&logoColor=white)](docs/compatibility.md)
 [![License: BSD 3-Clause](https://img.shields.io/badge/License-BSD%203--Clause-4C1.svg)](LICENSE)
 [![DOI](https://img.shields.io/badge/DOI-article-109913.svg)](https://doi.org/10.1016/j.compchemeng.2026.109913)
@@ -58,7 +58,11 @@ rank search at a prescribed component count.
 
 ## Documentation
 
-The [rendered documentation](https://stefanlindstroem.github.io/pipls/) covers installation,
+Development of the `pipls` package continues in `pipls-nested` from version 0.2.0.
+The original [repository](https://github.com/stefanlindstroem/pipls) retains the earlier
+implementation associated with the companion article.
+
+The [rendered documentation](https://stefanlindstroem.github.io/pipls-nested/) covers installation,
 model selection, validation, prediction, interpretation, theory, and the public API. New users can
 begin with the installation guide and quick-start tutorial, then move to the complete examples and
 reference material.
@@ -75,8 +79,8 @@ reference material.
 ## Contributing and development
 
 We welcome contributions and feedback. Before submitting a substantial change, please
-[open an issue](https://github.com/stefanlindstroem/pipls/issues) or
-[start a discussion](https://github.com/stefanlindstroem/pipls/discussions) so that the
+[open an issue](https://github.com/stefanlindstroem/pipls-nested/issues) or
+[start a discussion](https://github.com/stefanlindstroem/pipls-nested/discussions) so that the
 proposal can be reviewed and coordinated. Pull requests should link to the corresponding issue or
 discussion.
 
@@ -84,7 +88,7 @@ discussion.
 retain responsibility for scientific and software decisions, and all LLM-assisted changes are
 reviewed and validated before inclusion. See [CONTRIBUTING.md](CONTRIBUTING.md) for contributor
 guidance; coding assistants working in a Git checkout should begin with
-[`AGENTS.md`](https://github.com/stefanlindstroem/pipls/blob/main/AGENTS.md).
+[`AGENTS.md`](https://github.com/stefanlindstroem/pipls-nested/blob/main/AGENTS.md).
 
 ## Citation and license
 

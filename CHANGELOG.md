@@ -1,6 +1,14 @@
 # Changelog
 
-## Unreleased
+## 0.2.0 - 2026-11-29
+
+This release continues development of the `pipls` distribution and import package in the
+[`pipls-nested` repository](https://github.com/stefanlindstroem/pipls-nested). It includes
+backward-incompatible API changes from 0.1.0.
+
+- Revise the public documentation, tutorials, and diagnostic figures. Explain predictor-rank
+  policies, adaptive search, model selection, final refitting, and the distinction between
+  fitted, out-of-fold, and independent-test response estimates.
 
 - Rename `PredictionDiagnostics.predicted` and `predicted_standardized` to `estimated` and
   `estimated_standardized` to cover fitted and predicted responses consistently. The result

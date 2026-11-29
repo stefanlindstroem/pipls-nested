@@ -9,8 +9,8 @@ pipelines, complete publication grids, manuscript tables, and paper-only compara
 belong in downstream reproduction repositories.
 
 Before preparing a substantial change, open an
-[issue](https://github.com/stefanlindstroem/pipls/issues) or start a
-[discussion](https://github.com/stefanlindstroem/pipls/discussions) so that its scope and
+[issue](https://github.com/stefanlindstroem/pipls-nested/issues) or start a
+[discussion](https://github.com/stefanlindstroem/pipls-nested/discussions) so that its scope and
 scientific or API implications can be reviewed. Pull requests for substantial changes should link
 to that issue or discussion. Small corrections, such as typo and broken-link fixes, may be submitted
 directly.
@@ -301,14 +301,19 @@ dated release heading in `CHANGELOG.md`. The preferred companion-article citatio
 workflow permissions and packaged dataset provenance/integrity during release preparation;
 these are maintainer checks, not automated assertions about checked-in file contents.
 
+Enable GitHub Actions as the Pages source in the repository settings. The Documentation
+workflow deploys on default-branch pushes and can also be dispatched manually on that branch.
+
 Push the release commit before tagging it and confirm that the GitHub Actions workflows pass and
 the GitHub Pages site renders correctly. Then create and push an annotated tag matching the package
 version, for example:
 
 ```bash
-git tag -a v0.1.0 -m "pipls 0.1.0"
-git push origin v0.1.0
+git tag -a v0.2.0 -m "pipls 0.2.0"
+git push origin v0.2.0
 ```
+
+Use the remote that points to `pipls-nested` in place of `origin` if necessary.
 
 Create the corresponding GitHub Release from that tag. Publishing to a package index is a separate
 release action and is not performed by the repository workflows.
