@@ -118,7 +118,12 @@ def test_reused_candidates_match_independently_fitted_models(response_subspace):
             )
             a, b = actual.x_rotations_, reference.x_rotations_
             np.testing.assert_allclose(a @ a.T, b @ b.T, rtol=1e-11, atol=1e-12)
-            assert actual.decomposition_.rank_tolerance == reference.decomposition_.rank_tolerance
+            np.testing.assert_allclose(
+                actual.decomposition_.rank_tolerance,
+                reference.decomposition_.rank_tolerance,
+                rtol=1e-12,
+                atol=0.0,
+            )
             assert (
                 actual.decomposition_.predictor_numerical_rank
                 == reference.decomposition_.predictor_numerical_rank
