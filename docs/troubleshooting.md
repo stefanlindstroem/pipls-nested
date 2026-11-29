@@ -63,7 +63,8 @@ optimum as CV-MSE.
 Use `search.predictor_rank_profile(h)` for integer-rank evidence, or inspect realized split ranks
 for a data-dependent local policy. Fit the chosen row with
 `fit_selected()` and pass that model to native `cross_validate()` with `cv=search.cv_splits_`. See
-[Adaptive search and scoring](path_selection.md#scoring-and-conditioned-path-selection).
+[Search scoring](path_selection.md#scoring-and-conditioned-path-selection) and
+[Adaptive predictor-rank search](path_selection.md#adaptive-predictor-rank-search).
 
 ## A grouped splitter reports missing metadata
 

@@ -68,8 +68,9 @@ for parallel and persistence workflows in which it is used.
 User-defined spectral policies support direct regression or a standard scikit-learn `Pipeline`
 (see [pipeline preparation](../path_selection.md#pipelines-and-fold-local-preprocessing)). The
 supplied spectrum comes from the predictor decomposition already computed by the search. See
-[local-policy evidence](../path_selection.md#epv-policy) and
-[refitting](../path_selection.md#final-model-refitting) for the corresponding result contracts.
+[local-policy evidence](../path_selection.md#local-policy-evidence) and
+[selection and refit provenance](../path_selection.md#selection-and-refit-provenance) for the
+corresponding result contracts.
 The search stores a clone of the executable policy separately from the immutable evidence. For
 user-defined policies, the evidence describes the policy by its qualified class or function
 name.

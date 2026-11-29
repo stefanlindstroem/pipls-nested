@@ -10,6 +10,8 @@ import pytest
 from matplotlib.figure import Figure
 from sklearn import model_selection
 
+from pipls import PiPLSSearchCV
+
 
 def test_pulp_showcase_manual_selection_and_nested(tmp_path, monkeypatch):
     repository = Path(__file__).resolve().parents[2]
@@ -28,6 +30,16 @@ def test_pulp_showcase_manual_selection_and_nested(tmp_path, monkeypatch):
         return original_savefig(self, filename, *args, **kwargs)
 
     monkeypatch.setattr(Figure, "savefig", capture_figure)
+    adaptive_profiles = []
+    original_profile = PiPLSSearchCV.predictor_rank_profile
+
+    def capture_profile(self, n_components):
+        profile = original_profile(self, n_components)
+        if getattr(self.rank_selection_, "search_method", None) == "adaptive":
+            adaptive_profiles.append(profile)
+        return profile
+
+    monkeypatch.setattr(PiPLSSearchCV, "predictor_rank_profile", capture_profile)
     renderer = runpy.run_path(str(repository / "tools" / "render_pulp_tutorial.py"))
     original_run_path = runpy.run_path
     executions = []
@@ -61,6 +73,36 @@ def test_pulp_showcase_manual_selection_and_nested(tmp_path, monkeypatch):
     assert all(fold.n_components == selection.n_components for fold in report.fold_results)
     assert all(fold.selection is not None for fold in report.fold_results)
     np.testing.assert_array_equal(report.oof_prediction_counts, 1)
+
+    nominal_axis = figures["epv_nominal_rank.svg"].axes[0]
+    for line, c in zip(nominal_axis.lines, (5, 10), strict=True):
+        np.testing.assert_array_equal(line.get_ydata(), np.ceil(line.get_xdata() / c))
+    adjustment_axis = figures["epv_component_adjustment.svg"].axes[0]
+    baseline, lower_bound, adjusted = adjustment_axis.lines
+    np.testing.assert_array_equal(lower_bound.get_ydata(), adjusted.get_xdata())
+    np.testing.assert_array_equal(
+        adjusted.get_ydata(), np.maximum(adjusted.get_xdata(), baseline.get_ydata()[0])
+    )
+
+    (adaptive_profile,) = adaptive_profiles
+    exhaustive_profile = search.predictor_rank_profile(adaptive_profile.n_components)
+    exhaustive_axis, adaptive_axis = figures["adaptive_rank_comparison.svg"].axes
+    assert set(adaptive_profile.predictor_rank) < set(exhaustive_profile.predictor_rank)
+    shared_indices = np.searchsorted(
+        exhaustive_profile.predictor_rank, adaptive_profile.predictor_rank,
+    )
+    np.testing.assert_allclose(
+        adaptive_profile.mean_cv_mse, exhaustive_profile.mean_cv_mse[shared_indices],
+    )
+    for axis, profile in (
+        (exhaustive_axis, exhaustive_profile), (adaptive_axis, adaptive_profile),
+    ):
+        evaluated, selected = axis.lines
+        np.testing.assert_array_equal(evaluated.get_xdata(), profile.predictor_rank)
+        np.testing.assert_allclose(evaluated.get_ydata(), profile.mean_cv_mse)
+        np.testing.assert_array_equal(selected.get_xdata(), [profile.selection.predictor_rank])
+        np.testing.assert_allclose(selected.get_ydata(), [profile.selection.mean_cv_mse])
+    assert exhaustive_axis.get_ylim() == adaptive_axis.get_ylim()
 
     rank_axis = figures["predictor_rank_profile.svg"].axes[0]
     profile = namespace["rank_profile"]

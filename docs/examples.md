@@ -38,7 +38,7 @@ datasets and their provenance, see the [dataset guide](datasets.md).
    20% relative tolerances for predictor-rank and component selection to favor smaller structural
    dimensions within the respective CV-MSE thresholds. Inspect selection-conditioned CV diagnostics
    and interpret the final model on [Tobacco](datasets.md#tobacco-spectral-integration). See
-   [search-owned selection rules](path_selection.md#search-owned-selection-rules).
+   [component selection](path_selection.md#search-owned-selection-rules).
 
 ## Compare response-subspace policies {#compare-response-subspace-policies}
 

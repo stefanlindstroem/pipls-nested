@@ -101,7 +101,7 @@ from the prepared spectrum; candidate fitting uses the larger of the valid retur
 $h$. The common hard rank bound limits the component domain. The adjustment itself is silent,
 including above the EPV heuristic cap; existing parameter warnings remain unchanged. The candidate cache uses `(h, None)`
 for data-dependent local policies within that search; integer candidates use `(h, r)`. The evaluator records actual fitted
-ranks for both. See the [public evidence contract](../path_selection.md#epv-policy).
+ranks for both. See the [public evidence contract](../path_selection.md#local-policy-evidence).
 
 Candidate configurations satisfy `1 <= n_components <= min(n_targets, predictor_rank_)` in each
 fit. Fold-local preprocessing, scoring, and warning suppression must not leak validation data.

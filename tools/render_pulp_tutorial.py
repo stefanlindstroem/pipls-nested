@@ -28,10 +28,10 @@ from matplotlib.figure import Figure  # noqa: E402
 from sklearn.model_selection import RepeatedKFold  # noqa: E402
 
 from pipls import PiPLSSearchCV  # noqa: E402
-from pipls.component_path import Selection  # noqa: E402
+from pipls.component_path import PredictorRankProfile, Selection  # noqa: E402
 from pipls.datasets import PiPLSDataset  # noqa: E402
 from pipls.inspection import PredictionDiagnostics  # noqa: E402
-from pipls.selection import EPVRank  # noqa: E402
+from pipls.selection import EPVRank, FixedComponents, RankSearch  # noqa: E402
 from pipls.validation import OOFReport  # noqa: E402
 
 DEFAULT_OUTPUT_DIR = REPOSITORY_ROOT / "docs" / "assets" / "generated" / "pulp"
@@ -42,7 +42,10 @@ FIGURE_FILENAMES = (
     "search_domain.svg",
     "conditioned_search_domain.svg",
     "conditioned_component_path.svg",
+    "epv_nominal_rank.svg",
+    "epv_component_adjustment.svg",
     "epv_search_domain.svg",
+    "adaptive_rank_comparison.svg",
     "component_path.svg",
     "predictor_rank_profile.svg",
     "biplot.svg",
@@ -76,6 +79,79 @@ def _save_svg(figure: Figure, path: Path) -> None:
         metadata={"Creator": "Pi-PLS repository", "Date": None},
     )
     plt.close(figure)
+
+
+def _plot_epv_nominal_rank(
+    sample_counts: np.ndarray,
+    nominal_ranks: dict[int, np.ndarray],
+) -> Figure:
+    figure, axis = _figure(figsize=(7.4, 4.2))
+    for samples_per_rank, ranks in nominal_ranks.items():
+        axis.step(
+            sample_counts, ranks, where="post",
+            label=f"{samples_per_rank} samples per rank",
+        )
+    axis.set_xlabel(r"Number of training observations $n$")
+    axis.set_ylabel("Nominal predictor rank")
+    axis.set_xlim(0, sample_counts[-1])
+    axis.set_ylim(bottom=0)
+    axis.grid(axis="y", alpha=0.25)
+    axis.legend()
+    return figure
+
+
+def _plot_epv_component_adjustment(
+    components: np.ndarray, baseline_rank: int, adjusted_ranks: np.ndarray,
+) -> Figure:
+    figure, axis = _figure(figsize=(7.4, 4.2))
+    axis.axhline(
+        baseline_rank, color="0.4", linestyle="--",
+        label=f"EPV baseline = {baseline_rank}",
+    )
+    axis.plot(
+        components, components, linestyle=":", color="0.5",
+        label=r"Component-count lower bound $r_\Pi=h$",
+    )
+    axis.plot(components, adjusted_ranks, "o-", label="Rank used for fitting")
+    axis.set_xlabel(r"Number of components $h$")
+    axis.set_ylabel(r"Predictor rank $r_\Pi$")
+    axis.set_xticks(components)
+    axis.set_yticks(np.arange(1, int(adjusted_ranks.max()) + 1))
+    axis.set_ylim(0.5, int(adjusted_ranks.max()) + 0.5)
+    axis.grid(axis="y", alpha=0.25)
+    axis.legend(loc="upper left")
+    return figure
+
+
+def _plot_adaptive_rank_comparison(
+    exhaustive: PredictorRankProfile, adaptive: PredictorRankProfile,
+) -> Figure:
+    figure, axes = plt.subplots(
+        2, 1, figsize=(7.4, 6.0), sharex=True, sharey=True, layout="constrained",
+    )
+    n_admissible = exhaustive.predictor_rank.size
+    for axis, method, profile in zip(
+        axes, ("Exhaustive", "Adaptive"), (exhaustive, adaptive), strict=True,
+    ):
+        axis.plot(
+            profile.predictor_rank, profile.mean_cv_mse, "o", label="Evaluated rank",
+        )
+        selected = profile.selection
+        axis.plot(
+            selected.predictor_rank, selected.mean_cv_mse, "D",
+            color="tab:orange", label="Selected rank",
+        )
+        axis.set_title(
+            f"{method}: {profile.predictor_rank.size} of {n_admissible} ranks evaluated",
+        )
+        axis.set_ylabel("Standardized CV-MSE")
+        axis.set_ylim(bottom=0)
+        axis.grid(alpha=0.25)
+    axes[0].legend()
+    axes[-1].set_xlabel(r"Predictor rank $r_\Pi$")
+    axes[-1].set_xticks(exhaustive.predictor_rank)
+    figure.suptitle(f"Pulp: predictor-rank search at h = {exhaustive.n_components}")
+    return figure
 
 
 def _relative_tolerance_path(
@@ -251,6 +327,7 @@ def _write_manifest(
     displayed_components: tuple[int, ...],
     epv_selection: Selection,
     epv_refit_rank: int,
+    adaptive_profile: PredictorRankProfile,
     inner_cv: RepeatedKFold,
     outer_cv: RepeatedKFold,
 ) -> Path:
@@ -290,6 +367,14 @@ def _write_manifest(
                 "epv_samples_per_predictor_rank": EPV_SAMPLES_PER_PREDICTOR_RANK,
                 "epv_split_predictor_ranks": list(epv_selection.split_predictor_ranks),
                 "epv_refit_predictor_rank": epv_refit_rank,
+                "adaptive_rank_comparison": {
+                    "n_components": adaptive_profile.n_components,
+                    "exhaustive_predictor_ranks": search.predictor_rank_profile(
+                        adaptive_profile.n_components
+                    ).predictor_rank.tolist(),
+                    "adaptive_predictor_ranks": adaptive_profile.predictor_rank.tolist(),
+                    "adaptive_selected_rank": adaptive_profile.selection.predictor_rank,
+                },
             },
             "cross_validation": {
                 "splitter": type(inner_cv).__name__,
@@ -375,15 +460,39 @@ def render_pulp_tutorial_assets(output_dir: Path = DEFAULT_OUTPUT_DIR) -> Path:
     _render_conditioned_component_path(
         (components, ranks, errors), output_path=output_dir / "conditioned_component_path.svg",
     )
+    # Illustrate the EPV rule before bounds and a feasible component-count adjustment.
+    sample_counts = np.arange(2, 101)
+    nominal_ranks = {c: (sample_counts + c - 1) // c for c in (5, 10)}
+    figure = _plot_epv_nominal_rank(sample_counts, nominal_ranks)
+    _save_svg(figure, output_dir / "epv_nominal_rank.svg")
+    components = np.arange(1, 9)
+    baseline_rank = 4
+    figure = _plot_epv_component_adjustment(
+        components, baseline_rank, np.maximum(components, baseline_rank),
+    )
+    _save_svg(figure, output_dir / "epv_component_adjustment.svg")
+
     epv_search = PiPLSSearchCV(
         rank_selection=EPVRank(EPV_SAMPLES_PER_PREDICTOR_RANK), cv=inner_cv,
     ).fit(X, Y)
     epv_selection = epv_search.select()
     figure = showcase["plot_component_path"](
         epv_search.component_path_, selection=epv_selection,
-        title="Pulp fit-local EPV component path",
+        title="Pulp EPV component path",
     )
     _save_svg(figure, output_dir / "epv_search_domain.svg")
+
+    # Compare actual candidate coverage at one count, reusing the exhaustive profile.
+    exhaustive_profile = search.predictor_rank_profile(1)
+    adaptive_search = PiPLSSearchCV(
+        rank_selection=RankSearch(search_method="adaptive"),
+        component_selection=FixedComponents(exhaustive_profile.n_components),
+        cv=search.cv_splits_,
+        refit=False,
+    ).fit(X, Y)
+    adaptive_profile = adaptive_search.predictor_rank_profile(exhaustive_profile.n_components)
+    figure = _plot_adaptive_rank_comparison(exhaustive_profile, adaptive_profile)
+    _save_svg(figure, output_dir / "adaptive_rank_comparison.svg")
 
     fitted_diagnostics = showcase["fitted_diagnostics"]
     return _write_manifest(
@@ -391,7 +500,7 @@ def render_pulp_tutorial_assets(output_dir: Path = DEFAULT_OUTPUT_DIR) -> Path:
         oof_diagnostics=oof_diagnostics, fitted_diagnostics=fitted_diagnostics,
         displayed_components=tuple(range(selection.n_components)),
         epv_selection=epv_selection, epv_refit_rank=epv_search.best_estimator_.predictor_rank_,
-        inner_cv=inner_cv, outer_cv=outer_cv,
+        adaptive_profile=adaptive_profile, inner_cv=inner_cv, outer_cv=outer_cv,
     )
 
 

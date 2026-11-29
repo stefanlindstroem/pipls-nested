@@ -94,23 +94,18 @@ response-standardized CV-MSE, denoted $M_{h,r_\Pi}$ below. Lower values are bett
 
 ### Response-standardized CV-MSE
 
-Let $T_j$ and $V_j$ be the training and validation sets of split $j$, and let $s_{jk}$ be the
-sample standard deviation (`ddof=1`) of response $k$ on $T_j$, with unit scale for a constant
-response. For each candidate, its split loss and mean CV-MSE are
+For each cross-validation split, divide the response residuals on the validation partition by
+the corresponding training-response sample standard deviations (`ddof=1`). Use a unit scale
+for constant training responses. The foldwise mean squared error (MSE) is the arithmetic mean
+of the squared standardized residuals over all validation observations and responses.
 
-\begin{equation}
-M_j=\frac{1}{|V_j|q}\sum_{i\in V_j}\sum_{k=1}^q
-\left(\frac{y_{ik}-\widehat y_{ik}}{s_{jk}}\right)^2,
-\qquad
-M_{\mathrm{CV}}=\frac{1}{K}\sum_{j=1}^{K}M_j,
-\end{equation}
+CV-MSE is the arithmetic mean of the foldwise MSE values, giving equal weight to each split
+even when validation sizes differ. Response standardization puts the residuals on comparable
+scales and is applied independently of the model's `scale_y` setting.
 
-where $K$ is the number of splits and the observed and estimated responses are in original
-units. The training response scales are used for scoring independently of `scale_y`. Each split
-receives equal weight in the path, even when validation sizes differ. See [OOF
-diagnostics](oof_diagnostics.md) for size-weighted summaries and [prediction
-diagnostics](model_inspection.md#prediction-diagnostics) for the distinct observed-response
-scaling used in displays.
+See [OOF diagnostics](oof_diagnostics.md) for size-weighted summaries and
+[prediction diagnostics](model_inspection.md#prediction-diagnostics) for the distinct
+observed-response scaling used in displays.
 
 ### Conditional predictor-rank selection
 
@@ -197,37 +192,51 @@ selection then operates on this one-dimensional path.
 smaller count in a numerical tie); `FixedComponents` prescribes the count. CV-MSE is retained
 even when a different scorer is configured.
 
-## Fit-local EPV { #epv-policy }
+## EPV-based predictor-rank selection { #epv-policy }
 
-The default search uses `EPVRank()` with ten samples per retained predictor direction, and
-`MinimumCVMSE()` to select the number of components. The search resolves EPV independently on
-each prepared training partition, including the eventual refit partition. For a prepared block
-of $n_T$ observations and $p_T$ predictors with verified numerical rank $\rho_T$, the
-EPV-inspired baseline rank is
+The EPV-inspired heuristic chooses a predictor rank according to the number of available
+training observations. The parameter `samples_per_rank` ($c$) specifies the approximate
+number of observations per retained predictor direction. For $n$ training observations,
+the nominal rank is $\lceil n/c\rceil$ (rounded upward to an integer).
+
+A larger $c$ gives a smaller retained predictor subspace. The software default is $c=10$
+for all sample sizes. The [companion paper](citation.md#companion-paper) uses $c=5$ for $n\leq60$ and
+$c=10$ otherwise. The heuristic aims to retain a broad predictor subspace with adequate
+sample support; it is a truncation rule rather than an intrinsic-rank estimate.
+
+![Nominal EPV rank for five and ten samples per rank](assets/generated/pulp/epv_nominal_rank.svg)
+
+The baseline rank is limited by the predictor count, the number of training observations
+minus one, the verified numerical predictor rank and, if specified, `EPVRank.max_rank`.
+Denote this feasible baseline rank by $r_\Pi^{(0)}$.
+
+### Adjustment for the component count
+
+A model with $h$ components requires at least $h$ retained predictor directions. The search
+therefore uses the larger of the baseline rank and the component count:
 
 \begin{equation}
-r_{\Pi,T}^{(0)}=\min\left\{p_T,n_T-1,\rho_T,\left\lceil n_T/c\right\rceil,r_{\mathrm{cap}}\right\}.
+r_\Pi(h)=\max\{r_\Pi^{(0)},h\}.
 \end{equation}
 
-Here $c$ is `samples_per_rank` and the last term is omitted for `max_rank=None`. The heuristic
-controls the retained predictor-subspace dimension according to sample support. Estimating the
-intrinsic predictor rank is a separate problem. The companion paper uses $c=5$ for $n\leq60$
-and $c=10$ otherwise; the software default is $c=10$ for all sample sizes.
+For example, with a baseline rank of four, the search uses rank four for one to four
+components and rank $h$ for larger component counts, provided they are feasible.
 
-For every data-dependent local policy, let $r_{\Pi,T}^{(0)}$ be its valid returned rank. For a
-candidate with $h$ components, the search fits the integer rank
+![Component-count adjustment of an EPV baseline rank of four](assets/generated/pulp/epv_component_adjustment.svg)
 
-\begin{equation}
-r_{\Pi,T}(h)=\max\{h,r_{\Pi,T}^{(0)}\}.
-\end{equation}
+This adjustment is silent, even when the adjusted rank exceeds the EPV recommendation
+or `EPVRank.max_rank`. The cap limits the baseline only. The response dimension and the
+[hard predictor-rank ceiling](#search-bounds) determine the admissible component counts.
+Infeasible component counts and invalid local-policy outputs raise errors.
 
-The automatic component domain is $1\le h\le\min(q,r_{\Pi,\mathrm{hard}})$, independent of the
-policy's baseline ranks. Raising a rank to $h$ is silent, including when this exceeds
-`EPVRank.max_rank` or the nominal sample-support recommendation. The EPV cap applies to the
-baseline rank before the component-count adjustment. The centered algebraic and verified
-numerical limits remain mandatory; invalid policy outputs and genuinely infeasible component
-counts remain errors. `FixedRank` and `RankSearch` retain their explicit integer constraints.
-The policy itself is still evaluated only once per prepared partition.
+### EPV within cross-validation
+
+The baseline is computed once per training partition, using its sample count
+and prepared predictor matrix. The search also resolves the baseline on the complete
+search input for the eventual final fit. This allows a single EPV policy to accommodate
+training partitions of different sizes. At each component count, CV evaluates the model
+with the locally resolved (and, if necessary, raised) rank, giving one CV-MSE value on the
+component path.
 
 ```python
 from pipls import PiPLSSearchCV
@@ -242,11 +251,201 @@ selection = search.selection_
 model = search.best_estimator_
 ```
 
-For Pulp, with 46 observations and five-fold CV, the nominal inner ranks are 8 and the final
-refit rank is 10 (assuming numerical feasibility). With eight responses, every admissible
-component count is supported by these ranks without raising them.
+For Pulp, with 46 observations and five-fold CV, the training partitions contain 36 or 37
+observations. With $c=5$, both sizes give rank eight, while the complete dataset gives rank
+ten, assuming numerical feasibility. The eight responses allow at most eight components,
+so no component-count adjustment is needed. The figure shows the resulting component path
+using ten repetitions of five-fold CV.
 
-![Pulp fit-local EPV component path](assets/generated/pulp/epv_search_domain.svg)
+![Pulp EPV component path](assets/generated/pulp/epv_search_domain.svg)
+
+`EPVRank` determines the predictor rank through the heuristic, leaving CV to select the
+component count. See [local-policy evidence](#local-policy-evidence) for the ranks recorded
+by the search.
+
+### Other predictor-rank policies { #predictor-rank-policies }
+
+Choose a rank policy according to how the retained predictor subspace should be determined.
+
+| Policy (`rank_selection`) | How predictor rank is determined |
+| --- | --- |
+| `EPVRank(samples_per_rank=5)` | Use the training sample count and feasible rank limits. |
+| `FixedRank(9)` | Prescribe the same rank for every fitting partition. |
+| `RankSearch()` | Select a rank by CV at each component count, using all feasible integer ranks. |
+| User-defined callable | Resolve a baseline rank from the training predictor information. |
+
+`EPVRank()` is the default. A prescribed rank is useful when prior knowledge supports a
+particular predictor-subspace dimension. Use `RankSearch` to investigate sensitivity to
+predictor rank and select from the evaluated ranks. For example,
+`RankSearch(candidates=[4, 6, 8, 10])` restricts the candidate set. A singleton candidate set
+still provides rank-search evidence. Fixed and searched integer ranks must satisfy the
+[search domain](#search-bounds) in every partition.
+
+The component policy is chosen separately. `MinimumCVMSE()` is the default;
+`MinimumCVMSE(candidates=[1, 2, 3])` restricts automatic component selection, and
+`FixedComponents(3)` prescribes the count. Both structural dimensions are configured on
+the search, independently of the terminal regression template.
+
+### User-defined local rank policies { #custom-local-rank-policies }
+
+A user-defined policy receives the dimensions, singular spectrum and numerical rank of the
+prepared training predictor matrix and returns a feasible integer baseline rank. Like EPV,
+it is evaluated once per prepared partition, and the search raises the baseline to $h$
+when necessary. See the [`LocalRankPolicy` interface](api/path.md#custom-local-rank-policies)
+for the callable contract.
+
+## Adaptive predictor-rank search
+
+Exhaustive search evaluates every admissible predictor rank at each component count.
+For a large rank domain, `RankSearch(search_method="adaptive")` can reduce the number of
+candidate evaluations by concentrating the search on promising regions of the rank profile.
+
+At a fixed component count, adaptive search proceeds in two stages:
+
+1. Evaluate a sparse, approximately logarithmic set of ranks including both ends of the
+   domain. Refine the interval around the best evaluated score, evaluating small intervals
+   exhaustively.
+2. Locate the smallest evaluated rank that satisfies the predictor-rank tolerances.
+   If unevaluated candidates lie between that rank and its lower, nonqualifying evaluated
+   neighbor, refine this interval too. If refinement changes the reference rank, refine
+   around the new reference before continuing.
+
+The figure compares exhaustive and adaptive search on Pulp at $h=1$, with the same
+admissible ranks, default predictor-rank tolerances and ten repetitions of five-fold CV.
+Each point is an evaluated rank's mean response-standardized CV-MSE. Both searches select
+rank nine in this example. Gaps in the adaptive panel indicate ranks that were not evaluated.
+
+![Pulp exhaustive and adaptive predictor-rank profiles](assets/generated/pulp/adaptive_rank_comparison.svg)
+
+Adaptive search uses the same conditional selection rule as exhaustive search, applied to
+its evaluated candidates. A skipped rank might have a better score or be a smaller
+qualifying rank, so adaptive coverage does not guarantee the exhaustive selection.
+The reduction in evaluations depends on the rank domain, score profile and tolerances.
+
+To use adaptive coverage, change the rank policy to
+`RankSearch(search_method="adaptive")`.
+
+Inspect `search.predictor_rank_profile(h)` for the evaluated ranks and their scores at a
+particular component count. `search.cv_results_` contains all evaluated candidates, and
+`search.search_is_exhaustive_` indicates whether the complete admissible domain was covered.
+
+## Search scoring { #scoring-and-conditioned-path-selection }
+
+The default scorer, `neg_response_standardized_mse` (from `pipls.metrics`), returns the
+negative of the response-standardized MSE. Maximizing the mean score is equivalent to
+minimizing CV-MSE. The figures above display the positive loss.
+Scikit-learn scorer names, scorer callables, and `scoring=None` are also accepted.
+Conditional predictor-rank selection uses the configured score; `MinimumCVMSE` component
+selection uses CV-MSE. Candidate scores and aggregated CV statistics must be finite.
+
+`PiPLSSearchCV.score(X, y)` uses the fitted configured scorer (negative standardized MSE by
+default). `PiPLSRegression.score(X, y)` returns uniform-average response-wise $R^2$.
+
+## Selecting and fitting a model { #final-model-refitting }
+
+After evaluating the candidates, the search applies the component-selection rule to the
+component path. The selected row specifies the component count and the corresponding
+predictor-rank configuration. A final fit then estimates the regression model using the
+complete training dataset.
+
+### Automatic selection and fitting
+
+With the default `refit=True`, `fit()` performs both model selection and the final fit.
+For example, the following search selects both structural dimensions by CV:
+
+```python
+from pipls import PiPLSSearchCV
+from pipls.selection import RankSearch
+
+search = PiPLSSearchCV(rank_selection=RankSearch(), cv=5).fit(X, Y)
+selection = search.selection_
+model = search.best_estimator_
+```
+
+`selection` describes the chosen configuration and its CV evidence. `model` is the fitted
+regression estimator (or pipeline, if supplied). Use the model or the fitted search to
+estimate responses for new predictors with `predict()`.
+
+### Manual selection and fitting { #search-owned-selection-rules }
+
+Set `refit=False` to examine the component path before fitting the final model. For the same
+rank policy, assuming three components were evaluated, a manual selection is:
+
+```python
+search = PiPLSSearchCV(
+    rank_selection=RankSearch(),
+    cv=5,
+    refit=False,
+).fit(X, Y)
+
+path = search.component_path_
+selection = search.select(n_components=3)
+profile = search.predictor_rank_profile(selection.n_components)
+model = search.fit_selected(X, Y, selection=selection)
+```
+
+Inspect the CV-MSE along `path` to choose a component count, and use `profile` to examine
+predictor-rank sensitivity at that count. The predictor rank retained by the original search
+at the chosen count is part of `selection`. `fit_selected()` fits a fresh model using this
+configuration and the supplied training data. See the [synthetic tutorial](tutorials/synthetic.md)
+and [Pulp tutorial](tutorials/pulp.md) for worked examples.
+
+`select()` can also apply a different component rule to the evaluated counts, for example
+`select(component_selection=MinimumCVMSE(relative_tolerance=0.1))` or
+`select(component_selection=BestScore())` (both rules are available from `pipls.selection`).
+This reuses the existing component path and requires no additional CV. With no arguments,
+`select()` applies the original component rule. Supply either a count or a rule.
+
+Both refit settings retain the automatic selection in `selection_`. Manual selection and
+fitting leave the original search results and any automatically refitted model unchanged.
+With `refit=False`, use the model returned by `fit_selected()` for `predict()` and `score()`;
+the search itself has no fitted regression for these operations. Omitting `selection` in
+`fit_selected()` uses the automatic `selection_`.
+
+For a local rank policy such as EPV, the final fit resolves the predictor rank on the full
+training partition and applies the component-count adjustment. See
+[local-policy evidence](#local-policy-evidence) for the recorded ranks.
+
+## Inspecting search results
+
+The search results represent successive stages of model selection, from all evaluated
+candidates to the selected configuration and its final fitted model.
+
+| Result | Contents and use |
+| --- | --- |
+| `search.cv_results_` | Scores, CV-MSE, split results and timings for every evaluated candidate. |
+| `search.component_path_` | One retained configuration per evaluated component count, with its mean CV-MSE and split variation. |
+| `search.predictor_rank_profile(h)` | Evaluated integer ranks, scores and conditional selection at component count $h$. Available for fixed or searched integer ranks. |
+| `search.selection_` | Configuration chosen by the automatic component rule. |
+| `search.select(...)` | Selection retrieved from the existing component path. |
+| `search.best_estimator_` | Automatically selected model fitted on the complete search input, available with `refit=True`. |
+
+The component path, rank profile and selection are immutable records. For a chosen
+`selection`, inspect `selection.n_components`, `selection.refit_predictor_rank` and
+`selection.mean_cv_mse` to obtain the component count, the integer rank resolved on the
+original full search input and the corresponding CV-MSE. For a local rank policy, the
+ranks used in the individual splits may differ; see [local-policy evidence](#local-policy-evidence).
+
+The scikit-learn-style attributes `best_index_`, `best_params_` and `best_score_` refer to
+the automatic selection, even with `refit=False`. They give its candidate index in
+`cv_results_`, its integer regression dimensions on the original full input, and its mean
+configured CV score. The selected score can differ from the largest candidate score because
+selection may favor a smaller model within a tolerance or use a different criterion.
+See [Result objects and scoring functions](#result-objects-and-scoring-functions) for the
+complete field definitions.
+
+### Split variation
+
+`component_path_.std_cv_mse` is the population standard deviation of the split-specific
+response-standardized MSE values. Path and predictor-rank-profile figures show symmetric
+$\pm 1$ SD bars to describe split-to-split variation. Selection uses mean scores or mean
+CV-MSE; the bars describe variation rather than confidence intervals.
+
+## Reference details
+
+The following sections provide detailed contracts for search execution, stored evidence and refitting.
+
+### Local-policy evidence { #local-policy-evidence }
 
 For a data-dependent local policy, `predictor_rank` in candidate and path evidence is `None`, and
 `predictor_rank_policy` is `"local"`. `cv_results_["rank_policy_description"]` describes the
@@ -258,57 +457,6 @@ used for the candidate on the original full search input, including the componen
 even with `refit=False`. `local_refit_rank` in the immutable path and selection records retains
 the unadjusted full-input policy result. A subsequent manual refit on different data can realize
 a different rank, exposed by the fitted estimator as `predictor_rank_`. A data-dependent local policy has no integer-rank profile to inspect.
-
-### User-defined local rank policies { #custom-local-rank-policies }
-
-The search also accepts user-defined spectral policies. See the
-[`LocalRankPolicy` interface](api/path.md#custom-local-rank-policies) for the callable contract.
-
-### Other predictor-rank policies { #predictor-rank-policies }
-
-`FixedRank(9)` prescribes one integer rank. `RankSearch()` optimizes over all feasible integer
-ranks; `RankSearch(candidates=[4, 6, 8, 10])` restricts the search to those ranks. A singleton
-`RankSearch` retains the same selection-evidence structure as a multi-rank search.
-`FixedComponents(3)` prescribes one component count, while `MinimumCVMSE(candidates=[1, 2, 3])`
-restricts automatic component selection. The search owns both structural dimensions,
-independently of the terminal regression template. Omitting the rank policy uses `EPVRank()`;
-omitting the component policy uses `MinimumCVMSE()`. The search can be evaluated by native
-nested CV as described below; see [OOF reporting](oof_diagnostics.md) for repeated out-of-fold
-estimates.
-
-## Adaptive search and scoring { #scoring-and-conditioned-path-selection }
-
-The examples above use exhaustive coverage across the set of specified predictor ranks. When the predictor-rank domain is large,
-`RankSearch(search_method="adaptive")` can reduce the number of ranks evaluated at each $h$. The admissible
-domain and the conditional predictor-rank selection rule are unchanged; only candidate coverage
-changes.
-
-For each $h$, adaptive search begins with a sparse deterministic set of predictor ranks and refines
-around the best evaluated score. If the lower boundary of the tolerance-qualified region lies
-between evaluated ranks, that interval is refined as well. Small remaining intervals are evaluated
-exhaustively. Ranks that are never evaluated have no associated CV score and make no contribution
-to selection.
-
-`cv_results_` records the candidates actually evaluated, and `search_is_exhaustive_` reports whether
-those candidates happened to cover the complete admissible domain. `predictor_rank_profile(h)` and
-its reference and retained selections likewise describe the evaluated ranks. Adaptive search
-does not guarantee the exhaustive optimum or the smallest tolerance-qualified rank over the
-complete admissible domain. Both the reference optimum and tolerance selection are defined
-over evaluated candidates only.
-
-The figures use the default scorer, `neg_response_standardized_mse` (a callable from `pipls.metrics`); maximizing it is equivalent
-to minimizing the response-standardized CV-MSE shown above. Other scikit-learn scorer names,
-scorer callables, and `scoring=None` are also accepted. With another scorer, conditional
-predictor-rank selection is performed on that configured-score scale. Nonfinite candidate
-scores or aggregated CV statistics are rejected rather than used for selection.
-
-`PiPLSSearchCV.score(X, y)` uses the fitted configured scorer (negative standardized MSE by
-default), whereas `PiPLSRegression.score(X, y)` returns uniform-average response-wise $R^2$.
-The two methods therefore report different quantities under the default configuration.
-
-## Reference details
-
-The following sections describe search execution, stored evidence, and refitting.
 
 ### Pipelines and fold-local preprocessing { #pipelines-and-fold-local-preprocessing }
 
@@ -420,61 +568,37 @@ dimensions are held fixed. Cross-validate the search itself to repeat local rank
 component selection.
 
 
-### Split variation
+### Selection and refit provenance { #selection-and-refit-provenance }
 
-`component_path_.std_cv_mse` is the population standard deviation of the split-specific
-response-standardized MSE values. Maintained path and predictor-rank-profile figures show
-symmetric $\pm 1$ SD bars. These bars describe split-to-split variation only. They are neither
-confidence intervals nor inputs to the selection rules.
+An alternative component rule supplied to `select()` may restrict selection to a subset of
+evaluated counts. When it does, `selection.component_candidates` records that subset.
 
-### Search-owned selection rules { #search-owned-selection-rules }
+`cv_results_["params"]` records evaluated candidate configurations. Integer-rank rows contain
+both regression integers, with terminal pipeline prefixes when applicable. For a data-dependent
+local policy, each row instead contains the component parameter and the search's `rank_selection`
+policy. `best_params_` contains the two integer regression parameters for the original full
+search input, with pipeline prefixes if applicable, even with `refit=False`.
 
-`PiPLSSearchCV.select()` returns an immutable selection from the stored component path and
-leaves the fitted search unchanged. With no arguments it applies the fitted component rule. Use
-`select(component_selection=MinimumCVMSE(...))` for tolerance selection or
-`select(component_selection=BestScore())` for the configured-score optimum. Alternatively,
-`select(n_components=3)` retrieves an evaluated count directly. Supply only one argument.
-Explicit rule candidates must be evaluated counts; an explicit subset is retained in
-`selection.component_candidates`. No additional CV is performed. In every case, the
-predictor-rank configuration is the one already retained conditionally at that $h$.
+The search retains unfitted clones of the estimator template and the selection policies used
+during CV. `rank_selection_` and `component_selection_` return defensive clones. Changes to
+these returned objects, `cv_results_["params"]`, or constructor parameters leave the saved
+configuration unchanged. Constructor changes apply to the next search fit, including changes
+to `refit`; call `fit()` again to evaluate a new configuration.
 
-### Final-model refitting and provenance { #final-model-refitting }
+`fit_selected()` clones the saved template, sets the selected dimensions and fits the clone.
+The returned regression stores the immutable selection as `model.selection_`, or as
+`model.steps[-1][1].selection_` for a pipeline. A subsequent regression fit clears this
+attribute; cloning omits fitted evidence.
 
-By default `fit()` selects using the configured component rule and retains `selection_`,
-`best_index_`, `best_params_`, `best_score_`, and the refitted `best_estimator_`. The selected
-score need not be the largest raw candidate score when a tolerance or different selection
-criterion is used. `cv_results_["params"]` records evaluated candidate configurations. Integer-rank
-rows contain the two regression integers (with terminal pipeline prefixes when applicable). Rows
-for data-dependent local policies contain the component parameter and the search-owned
-`rank_selection` policy instead; these rows are not a parameter dictionary for a regression
-estimator. `best_params_` always contains the two integer regression parameters for the original
-full input, including with `refit=False`. Set `refit=False` to retain selection evidence without a final model. `predict()` and `score()`
-are then unavailable. Changing constructor parameters after fitting configures the next search;
-it does not change the predictive availability or fitted model of the completed search. Manual
-fitting does not replace the automatic selection or estimator.
+The selection, component path and integer-rank profile share a `search_fit_id` that survives
+serialization and changes on each new search fit. Manual refitting requires a selection from
+that fit with exact agreement with its evaluated evidence. Numerically identical selections
+from separate search fits are therefore distinct.
 
-`fit_selected()` fits exactly one stored component-path row on the supplied full data. Pass an
-existing `selection`; with none, the stored automatic `selection_` is used. The search retains
-private unfitted clones of the estimator or pipeline template and the selection policies used
-during CV. The fitted attributes `rank_selection_` and `component_selection_` return defensive
-clones; modifying them or `cv_results_["params"]` does not change the saved configuration.
-It clones that saved template, inserts the selected configuration, fits the clone, and attaches the
-immutable selection to the fitted `PiPLSRegression`: `model.selection_` for direct regression,
-or `model.steps[-1][1].selection_` for a pipeline. The pipeline itself has no `selection_`.
-A subsequent fit of the regression clears its selection; cloning does not copy fitted evidence.
-A search-fit identifier (`search_fit_id`) accompanies the selection, path and integer-rank profile.
-It survives serialization but changes on every new search fit. Manual refitting requires both the
-same fit identifier and exact agreement with the evaluated selection evidence; numerically
-identical selections from separate fits are not interchangeable.
-For a data-dependent local policy the search resolves the rank on the supplied refit partition, not from a
-validation fold or the original full-input rank, and raises it to the selected component count if
-needed. The returned model has two prescribed integers. Later changes to constructor
-parameters, including nested pipeline parameters, do not change this saved configuration. To evaluate a new
-configuration, call `fit()` again before selecting and refitting. This preserves the configuration,
-not a particular stochastic preprocessing realization or the identity of the supplied refit data.
-
-The returned estimator stores the fitted model. The search retains its original candidate
-and selection evidence.
+For a data-dependent local policy, manual refitting resolves the rank on the supplied refit
+partition and raises it to the selected component count when needed. The fitted regression
+has two integer structural dimensions. The saved configuration preserves the estimator and
+policy settings; stochastic preprocessing realizations and the supplied refit data may differ.
 
 ### Computational consequences { #computational-consequences }
 
