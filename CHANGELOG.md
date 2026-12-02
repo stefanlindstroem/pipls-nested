@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Remove `pipls.inspection.prediction_diagnostics()`, `PredictionDiagnostics`, and
+  `PredictionKind` without compatibility aliases. Assess responses directly from `predict()`
+  or `OOFReport.oof_predictions` using conventional regression metrics. Maintained figures use
+  fitted-model response coordinates rather than re-estimating display centers and scales.
+
 - Add `PiPLSSearchCV.with_fixed_rank(X, y=None)` to resolve a predictor-information policy
   once using the configured preprocessing and return an unfitted search with `FixedRank`.
   Fixed EPV uses matrix dimensions without numerical clipping or a predictor SVD.

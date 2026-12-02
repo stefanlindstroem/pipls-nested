@@ -3,8 +3,8 @@
 from __future__ import annotations
 
 from collections.abc import Sequence
-from dataclasses import dataclass, field
-from typing import Any, Literal, Protocol, TypeAlias, cast
+from dataclasses import dataclass
+from typing import Any, Literal, Protocol, cast
 
 import numpy as np
 from numpy.typing import ArrayLike, NDArray
@@ -12,24 +12,10 @@ from sklearn.utils.validation import check_is_fitted
 
 from ._result_validation import _as_real_float_array, _read_only_float_array, _read_only_int_array
 from .decomposition import PiPLSDecomposition
-from .metrics import _as_2d_targets, _range_normalized_column_mean
+from .metrics import _range_normalized_column_mean
 
 FloatArray = NDArray[np.float64]
 IntArray = NDArray[np.intp]
-PredictionKind: TypeAlias = Literal[
-    "fitted",
-    "fixed_oof",
-    "selection_conditioned_oof",
-    "nested_oof",
-    "external",
-]
-"""Provenance label attached to prediction diagnostics.
-
-Display fitted values as fitted responses, OOF values as estimated responses,
-and independent-test values as predicted responses. Identify the CV protocol and
-any selection conditioning separately. OOF does not imply selection independence.
-The label is supplied by the caller, not a certification of independence.
-"""
 
 
 class _LatentStructureModel(Protocol):
@@ -54,27 +40,15 @@ class _ObservationModel(_LatentStructureModel, Protocol):
         """Reconstruct predictor observations from X scores."""
 
 
-_PREDICTION_KINDS: tuple[PredictionKind, ...] = (
-    "fitted",
-    "fixed_oof",
-    "selection_conditioned_oof",
-    "nested_oof",
-    "external",
-)
-_PREDICTION_KIND_SET = frozenset(_PREDICTION_KINDS)
-
 __all__ = [
     "BiplotCoordinates",
     "LatentStructure",
     "ObservationDiagnostics",
     "PiPLSDisplayFactors",
-    "PredictionDiagnostics",
-    "PredictionKind",
     "pipls_display_factors",
     "biplot_coordinates",
     "latent_structure",
     "observation_diagnostics",
-    "prediction_diagnostics",
 ]
 
 
@@ -335,137 +309,6 @@ class PiPLSDisplayFactors:
         """Number of retained Π-PLS paired latent modes."""
 
         return int(self.dilation.shape[0])
-
-
-@dataclass(frozen=True)
-class PredictionDiagnostics:
-    r"""Immutable diagnostics of response estimates and residuals.
-
-    All response matrices are two-dimensional, including single-response input.
-    Centers and sample standard deviations are estimated from ``observed`` and
-    applied unchanged to ``estimated``. Diagnostic arrays are derived once from
-    the supplied observed responses and model outputs and stored read-only.
-
-    Attributes
-    ----------
-    observed, estimated, residual : ndarray of shape (n_samples, n_targets)
-        Observed responses and model-based estimates in original units, with residual
-        defined as observed minus estimated.
-    observed_standardized : ndarray of shape (n_samples, n_targets)
-        Standardized observed responses.
-    estimated_standardized : ndarray of shape (n_samples, n_targets)
-        Standardized response estimates, according to provenance.
-    residual_standardized : ndarray of shape (n_samples, n_targets)
-        Standardized residuals.
-    response_centers, response_scales : ndarray of shape (n_targets,)
-        Display centering and sample-standard-deviation vectors from the observed
-        responses.
-    standardized_rmse : ndarray of shape (n_targets,)
-        Response-wise root mean squared standardized residual.
-    response_r2 : ndarray of shape (n_targets,)
-        Response-wise coefficient of determination for the supplied estimates.
-    prediction_kind : PredictionKind
-        Explicit provenance of the supplied estimates.
-    """
-
-    observed: FloatArray
-    estimated: FloatArray
-    prediction_kind: PredictionKind
-    residual: FloatArray = field(init=False)
-    observed_standardized: FloatArray = field(init=False)
-    estimated_standardized: FloatArray = field(init=False)
-    residual_standardized: FloatArray = field(init=False)
-    response_centers: FloatArray = field(init=False)
-    response_scales: FloatArray = field(init=False)
-    standardized_rmse: FloatArray = field(init=False)
-    response_r2: FloatArray = field(init=False)
-
-    def __post_init__(self) -> None:
-        observed = _read_only_float_array(self.observed, name="observed", ndim=2)
-        estimated = _read_only_float_array(self.estimated, name="estimated", ndim=2)
-        prediction_kind = self.prediction_kind
-
-        if observed.shape[0] < 2 or observed.shape[1] == 0:
-            raise ValueError(
-                "Prediction diagnostics require at least two observations and one response."
-            )
-        if estimated.shape != observed.shape:
-            raise ValueError("estimated must have the same shape as observed.")
-
-        response_centers = _safe_column_mean(observed, name="response_centers")
-        response_scales = _safe_sample_scales(
-            observed,
-            response_centers,
-            name="response_scales",
-        )
-        constant = np.flatnonzero(response_scales == 0.0)
-        if constant.size:
-            columns = ", ".join(str(int(index)) for index in constant)
-            raise ValueError(
-                f"observed contains constant response columns at indices: {columns}."
-            )
-
-        residual = _finite_difference(observed, estimated, name="residual")
-        observed_standardized = _finite_divide(
-            _finite_difference(
-                observed,
-                response_centers[None, :],
-                name="centered observed responses",
-            ),
-            response_scales[None, :],
-            name="observed_standardized",
-        )
-        estimated_standardized = _finite_divide(
-            _finite_difference(
-                estimated,
-                response_centers[None, :],
-                name="centered estimated responses",
-            ),
-            response_scales[None, :],
-            name="estimated_standardized",
-        )
-        residual_standardized = _finite_divide(
-            residual,
-            response_scales[None, :],
-            name="residual_standardized",
-        )
-        standardized_rmse = _safe_column_rmse(
-            residual_standardized,
-            name="standardized_rmse",
-        )
-        response_r2 = _safe_response_r2(
-            standardized_rmse,
-            n_samples=observed.shape[0],
-        )
-
-        for values in (
-            residual,
-            observed_standardized,
-            estimated_standardized,
-            residual_standardized,
-            response_centers,
-            response_scales,
-            standardized_rmse,
-            response_r2,
-        ):
-            values.setflags(write=False)
-
-        object.__setattr__(self, "observed", observed)
-        object.__setattr__(self, "estimated", estimated)
-        object.__setattr__(self, "prediction_kind", prediction_kind)
-        object.__setattr__(self, "residual", residual)
-        object.__setattr__(self, "observed_standardized", observed_standardized)
-        object.__setattr__(self, "estimated_standardized", estimated_standardized)
-        object.__setattr__(self, "residual_standardized", residual_standardized)
-        object.__setattr__(self, "response_centers", response_centers)
-        object.__setattr__(self, "response_scales", response_scales)
-        object.__setattr__(self, "standardized_rmse", standardized_rmse)
-        object.__setattr__(self, "response_r2", response_r2)
-
-    def __reduce__(self) -> tuple[type[PredictionDiagnostics], tuple[object, ...]]:
-        """Reconstruct so unpickled arrays remain read-only."""
-
-        return type(self), (self.observed, self.estimated, self.prediction_kind)
 
 
 def biplot_coordinates(
@@ -787,50 +630,6 @@ def pipls_display_factors(
     )
 
 
-def prediction_diagnostics(
-    y_true: ArrayLike,
-    y_pred: ArrayLike,
-    *,
-    prediction_kind: PredictionKind,
-) -> PredictionDiagnostics:
-    r"""Return standardized observed, estimated, and residual diagnostics.
-
-    Residuals use observed minus estimated. Response centers and scales are
-    calculated from the observed responses. Scales are sample standard deviations
-    with ``ddof=1`` and are applied unchanged to the response estimates.
-
-    Parameters
-    ----------
-    y_true, y_pred : array-like of shape (n_samples,) or (n_samples, n_targets)
-        Aligned observed responses and model-based response estimates.
-    prediction_kind : PredictionKind
-        Explicit provenance label for the response estimates.
-
-    Returns
-    -------
-    PredictionDiagnostics
-        Read-only response matrices, standardization statistics, response-wise
-        standardized RMSE, and response-wise coefficient of determination.
-    """
-
-    if prediction_kind not in _PREDICTION_KIND_SET:
-        choices = ", ".join(repr(choice) for choice in _PREDICTION_KINDS)
-        raise ValueError(f"prediction_kind must be one of {choices}.")
-
-    observed = _as_2d_targets(y_true, name="y_true")
-    estimated = _as_2d_targets(y_pred, name="y_pred")
-    if observed.shape != estimated.shape:
-        raise ValueError(
-            "y_true and y_pred must have identical shapes after response normalization: "
-            f"got {observed.shape} and {estimated.shape}."
-        )
-    return PredictionDiagnostics(
-        observed=observed,
-        estimated=estimated,
-        prediction_kind=prediction_kind,
-    )
-
-
 def _require_fitted_model(
     model: object,
     *,
@@ -906,31 +705,6 @@ def _safe_column_mean(values: FloatArray, *, name: str) -> FloatArray:
     return _finite_derived_array(_range_normalized_column_mean(values), name=name)
 
 
-def _safe_sample_scales(
-    values: FloatArray,
-    centers: FloatArray,
-    *,
-    name: str,
-) -> FloatArray:
-    centered = _finite_difference(
-        values,
-        centers[None, :],
-        name=f"centered values for {name}",
-    )
-    maxima = np.max(np.abs(centered), axis=0)
-    scales = np.zeros(values.shape[1], dtype=np.float64)
-    nonzero = maxima > 0.0
-    if np.any(nonzero):
-        normalized = centered[:, nonzero] / maxima[nonzero]
-        mean_squares = np.sum(normalized * normalized, axis=0) / (values.shape[0] - 1)
-        scales[nonzero] = _finite_product(
-            maxima[nonzero],
-            np.sqrt(mean_squares),
-            name=name,
-        )
-    return _finite_derived_array(scales, name=name)
-
-
 def _safe_biplot_scaling_factors(
     scores: FloatArray,
     loadings: FloatArray,
@@ -979,36 +753,3 @@ def _safe_squared_row_norms(values: FloatArray, *, name: str) -> FloatArray:
             maxima[nonzero] * maxima[nonzero] * normalized_squares
         )
     return _finite_derived_array(squared_norms, name=name)
-
-
-def _safe_column_rmse(values: FloatArray, *, name: str) -> FloatArray:
-    maxima = np.max(np.abs(values), axis=0)
-    rmse = np.zeros(values.shape[1], dtype=np.float64)
-    nonzero = maxima > 0.0
-    if np.any(nonzero):
-        normalized = values[:, nonzero] / maxima[nonzero]
-        normalized_rmse = np.sqrt(np.mean(normalized * normalized, axis=0))
-        rmse[nonzero] = _finite_product(
-            maxima[nonzero],
-            normalized_rmse,
-            name=name,
-        )
-    return _finite_derived_array(rmse, name=name)
-
-
-def _safe_response_r2(standardized_rmse: FloatArray, *, n_samples: int) -> FloatArray:
-    factor = float(n_samples) / float(n_samples - 1)
-    limit = np.sqrt(np.finfo(np.float64).max / factor)
-    if np.any(standardized_rmse > limit):
-        raise ValueError("response_r2 cannot be represented as finite float64 values.")
-    squared_rmse = _finite_product(
-        standardized_rmse,
-        standardized_rmse,
-        name="squared standardized_rmse for response_r2",
-    )
-    scaled_error = _finite_product(
-        squared_rmse,
-        factor,
-        name="scaled error for response_r2",
-    )
-    return _finite_difference(1.0, scaled_error, name="response_r2")

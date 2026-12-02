@@ -57,10 +57,12 @@ The following analyses use estimator-neutral numerical terminology:
 - score-distance and X-reconstruction-residual diagnostics;
 - observed-versus-estimated and residual diagnostics.
 
-Their public numerical inspection functions may accept a fitted `PLSRegression` or
+Public latent-model inspection functions may accept a fitted `PLSRegression` or
 `PiPLSRegression` when the object exposes the required fitted attributes and transformations. The
 API validates that structural contract rather than restricting use through a concrete estimator
-type. Rendering remains caller-owned.
+type. Response assessment uses the response arrays and conventional metrics directly, as specified
+in [Decision 0042](0042-model-inspection-and-post-analysis.md#response-assessment-contract).
+Rendering remains caller-owned.
 
 The maintained Pulp, Sugarcane, and Tobacco analyses apply these shared tools to one selected
 `PiPLSRegression`. They do not fit an ordinary PLS model for OOF prediction or post-selection

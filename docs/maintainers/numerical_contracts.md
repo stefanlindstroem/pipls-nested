@@ -64,8 +64,7 @@ make the core predictor-response product unrepresentable.
 
 Exactly constant columns are centered using their common stored float64 value, yielding exact
 zeros before scaling or numerical-rank verification. Regression and training-response scoring
-use unit scales for these columns. Prediction diagnostics continue to reject constant observed
-responses (Decision 0094). No tolerance-based constant classification is introduced.
+use unit scales for these columns. No tolerance-based constant classification is introduced.
 
 `copy=False` may reuse independent writable float64 arrays, but dtype conversion, read-only
 inputs and overlapping predictor and response storage must be copied when needed for correctness.

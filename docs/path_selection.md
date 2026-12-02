@@ -107,8 +107,8 @@ even when validation sizes differ. Response standardization puts the residuals o
 scales and is applied independently of the model's `scale_y` setting.
 
 See [OOF diagnostics](oof_diagnostics.md) for size-weighted summaries and
-[prediction diagnostics](model_inspection.md#prediction-diagnostics) for the distinct
-observed-response scaling used in displays.
+[response assessment](model_inspection.md#response-assessment) for the distinct
+model-coordinate transformation used in displays.
 
 ### Conditional predictor-rank selection
 

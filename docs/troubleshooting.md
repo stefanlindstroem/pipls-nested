@@ -80,15 +80,14 @@ protocols and metadata](path_selection.md#cross-validation-protocols-and-metadat
 Public fits reject nonfinite inputs, constant columns that make the requested model undefined,
 infeasible ranks, and numerical results that cannot be represented as finite `float64`. Exactly
 constant columns are centered to zero and assigned unit scales, contributing zero to the
-predictor rank. Prediction diagnostics reject constant observed responses. A failed `fit()`
+predictor rank. A failed `fit()`
 removes partial fitted state and any earlier fitted model. In contrast, a failed
 `fit_selected()` leaves the fitted search unchanged. Correct the data or parameters before
 retrying.
 
 ## Inspection rejects an extreme derived quantity
 
-Inspection helpers reject a derived norm, squared residual, standardized value, or factor
-product that cannot be represented as finite `float64`. Rescale the physical units or inspect
+Inspection helpers reject a derived norm, squared residual, or factor product that cannot be represented as finite `float64`. Rescale the physical units or inspect
 the preceding response estimate arrays. A successful inspection returns finite numerical
 quantities.
 

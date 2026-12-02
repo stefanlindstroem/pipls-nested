@@ -45,7 +45,6 @@ def render_quick_start_tutorial_assets(output_dir: Path = DEFAULT_OUTPUT_DIR) ->
     data = example["data"]
     search = example["search"]
     model = example["model"]
-    diagnostics = example["diagnostics"]
 
     manifest = {
         "schema_version": 1,
@@ -59,8 +58,9 @@ def render_quick_start_tutorial_assets(output_dir: Path = DEFAULT_OUTPUT_DIR) ->
             "rank_selection": type(search.rank_selection_).__name__,
             "search_is_exhaustive": search.search_is_exhaustive_,
             "max_predictor_rank": search.max_predictor_rank_,
-            "prediction_kind": diagnostics.prediction_kind,
-            "mean_response_r2": float(diagnostics.response_r2.mean()),
+            "prediction_kind": "fitted",
+            "response_coordinate_reference": "fitted_model",
+            "mean_response_r2": float(example["response_r2"].mean()),
         },
         "figures": [
             {

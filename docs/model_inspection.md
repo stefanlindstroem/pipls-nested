@@ -1,10 +1,10 @@
 # Model inspection
 
-`pipls.inspection` provides numerical results for interpreting fitted models and assessing
-response estimates. Results are immutable defensive copies for caller-controlled visualization.
+`pipls.inspection` provides numerical results for interpreting fitted latent-variable models.
+Results are immutable defensive copies for caller-controlled visualization.
 `pipls_display_factors()` is specific to Π-PLS. Latent structure, biplot coordinates, and
-observation diagnostics also accept compatible fitted PLS estimators; prediction diagnostics
-operate on response arrays. Inspection requires real-valued numerical inputs. Finite real
+observation diagnostics also accept compatible fitted PLS estimators. Inspection requires
+real-valued numerical inputs. Finite real
 inputs either produce finite float64 inspection quantities or raise `ValueError` when a
 requested derived quantity is not representable.
 
@@ -123,48 +123,60 @@ Causal interpretation and variable importance require separate evidence.
     options:
       members: false
 
-## Prediction diagnostics
+## Response assessment
 
-`prediction_diagnostics()` takes observed responses and model-based estimates explicitly and
-requires a provenance label. The result stores them as `observed` and `estimated`
-in original units, with `residual` equal to observed minus estimated. Standardization uses
-centers and sample standard deviations calculated from the observed responses. Constant observed
-response columns raise `ValueError`, since their standardized values and $R^2$ are undefined.
-Selection-conditioned CV estimates remain descriptive post-selection diagnostics rather than an
-independent estimate of future performance.
+Obtain fitted responses or independent-test predictions through `model.predict(X)` and
+out-of-fold estimates through [`OOFReport.oof_predictions`](oof_diagnostics.md#ordered-out-of-fold-predictions).
+Use the observed and estimated response arrays directly. For a fitted `PiPLSRegression`,
+express both arrays in the same model coordinates using the fitted response centers and scales:
+
+```python
+from sklearn.metrics import r2_score
+
+Y_estimated = model.predict(X)
+Y_cs = (Y - model.y_mean_) / model.y_scale_
+Y_estimated_cs = (Y_estimated - model.y_mean_) / model.y_scale_
+residuals = Y_cs - Y_estimated_cs
+response_r2 = r2_score(Y, Y_estimated, multioutput="raw_values")
+```
+
+Use the model fitted on the training data as the reference for independent-test responses.
+With `scale_y=False`, the unit scales give centered rather than standardized responses.
+Constant training responses also have unit scales. Use separate response plots if unscaled
+responses have incompatible physical units. Keep single-response arrays consistently one- or
+two-dimensional; check that the aligned plotting coordinates are finite.
+
+For aggregated OOF estimates, average in original response coordinates first, then use a common
+reference for display, such as the final fitted development-data model. If no such model is
+available, original response units are sufficient. Exclude uncovered observations using
+`report.oof_prediction_counts > 0`. Using the final model as a display reference does not change
+the provenance of the OOF estimates or the training-fold response scales used in CV-MSE.
 
 ### Observed responses versus model outputs { #observed-versus-predicted }
 
-Use `observed_standardized` and `estimated_standardized` with an identity reference, identical
-axis limits and equal scaling. Use concise titles identifying the assessment and the following
+Plot the aligned observed and estimated arrays with an identity reference, identical axis
+limits and equal scaling. Use concise titles identifying the assessment and the following
 provenance-aware axis labels:
 
-| Display title | Output axis (before any standardization qualifier) | `prediction_kind` |
-| --- | --- | --- |
-| Observed versus fitted responses | Fitted response | `"fitted"` |
-| Fixed-model CV assessment | Estimated response | `"fixed_oof"` |
-| Selection-conditioned CV assessment | Estimated response | `"selection_conditioned_oof"` |
-| Nested CV assessment (qualify any fixed data-selected choices) | Estimated response | `"nested_oof"` |
-| Observed versus predicted responses (independent test) | Predicted response | `"external"` |
+| Display title | Output axis (before any coordinate qualifier) |
+| --- | --- |
+| Observed versus fitted responses | Fitted response |
+| Fixed-model CV assessment | Estimated response |
+| Selection-conditioned CV assessment | Estimated response |
+| Nested CV assessment (qualify any fixed data-selected choices) | Estimated response |
+| Observed versus predicted responses (independent test) | Predicted response |
 
 An estimated response is any model-based response value. A fitted response uses an observation
 from the model's training data; an independent-test prediction excludes it from both fitting and
 selection. OOF (out-of-fold) means exclusion from the corresponding fold fit, not necessarily from
 selection. Nested CV only assesses selection steps repeated within outer training partitions.
-Explain any selection conditioning and repeated-OOF averaging in the accompanying text. The API
-provenance identifiers describe the supplied estimates; they do not certify independence.
+Explain any selection conditioning and repeated-OOF averaging in the accompanying text.
 
 ### Residuals versus model outputs { #residuals-versus-predicted }
 
-Plot `residual_standardized` against `estimated_standardized` with a zero-residual reference.
+Plot `residuals` against `Y_estimated_cs` with a zero-residual reference.
 Use the same provenance-specific output-axis labels as above. Patterns can reveal systematic
 residual structure. Formal uncertainty tests require additional analysis.
-
-### Standardized RMSE { #standardized-rmse }
-
-`standardized_rmse` compares response-wise residual magnitude with the observed spread of each
-response. The path-selection loss instead averages fold MSE values based on training-fold response
-scales, so the two quantities generally differ.
 
 ### Response-wise coefficient of determination { #response-r2 }
 
@@ -174,22 +186,12 @@ For response $j$,
 R_j^2=1-\frac{\sum_i (y_{ij}-\hat y_{ij})^2}{\sum_i (y_{ij}-\bar y_j)^2}.
 \end{equation}
 
-Interpret $R_j^2$ according to `prediction_kind` and the assessment design. Fitted values
-describe calibration fit; CV and independent-test values describe performance under their
-respective validation protocols.
-
-::: pipls.inspection.PredictionKind
-    options:
-      members: false
-
-::: pipls.inspection.PredictionDiagnostics
-    options:
-      show_signature: false
-      members: false
-
-::: pipls.inspection.prediction_diagnostics
-    options:
-      members: false
+Compute response-wise $R^2$ with `sklearn.metrics.r2_score(..., multioutput="raw_values")`.
+For constant assessed responses, its default finite-score convention gives 1 for perfect estimates
+and 0 otherwise. With fewer than two observations, $R^2$ is undefined; do not report a finite score.
+Conventional metrics follow scikit-learn's numerical behavior. Interpret $R_j^2$ according to the
+assessment design: fitted values describe calibration fit, while CV and independent-test values
+describe performance under their respective validation protocols.
 
 ## Observation diagnostics { #observation-diagnostics }
 
@@ -217,8 +219,7 @@ limits, outlier classification, and contribution analysis are outside this inter
 ## Interpretation and rendering boundary
 
 Fitted factors, scores, loadings, coefficients, biplots, and observation diagnostics describe one
-fitted model. Prediction diagnostics describe the response estimates according to their stated
-provenance.
+fitted model. Response assessment describes the estimates according to their stated provenance.
 Uncertainty intervals, causal interpretation, variable selection, and independent
 post-selection assessment require additional methods and appropriate study designs.
 

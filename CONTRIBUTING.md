@@ -248,7 +248,7 @@ zero and extend to at least one, including the upper error bars and any selectio
 cells, a masked light-gray inadmissible region, and a labeled continuous color scale.
 Plots comparing observed responses with model outputs use identical limits and equal axis scaling.
 Follow the provenance-specific display titles and axis labels in
-[Prediction diagnostics](docs/model_inspection.md#observed-versus-predicted), without changing
+[Response assessment](docs/model_inspection.md#observed-versus-predicted), without changing
 the numerical provenance labels. Use estimated responses for generic model outputs; follow
 [Decision 0121](docs/decisions/0121-canonical-pipls-terminology.md#response-estimates-and-prediction)
 for prediction terminology in prose, comments, docstrings and figures. The response-wise R²

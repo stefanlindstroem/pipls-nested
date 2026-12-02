@@ -6,7 +6,7 @@ An out-of-fold (OOF) estimate comes from a fit excluding the corresponding obser
 Independence of model selection additionally requires that the observation be excluded
 from all data-dependent choices.
 For display terminology, see
-[Prediction diagnostics](model_inspection.md#prediction-diagnostics).
+[Response assessment](model_inspection.md#response-assessment).
 
 ## Native scikit-learn results
 
@@ -122,14 +122,13 @@ averages are still nonfinite. Uncovered rows have count zero and NaN estimates.
 `pooled_oof_r2` computes the arithmetic mean of response-wise $R^2$ values from the averaged
 estimates on covered rows; it returns `None` for fewer than two covered observations. Both
 pooled and foldwise $R^2$ use the scikit-learn convention of 1 for perfectly estimated constant
-responses and 0 for other estimates of constant responses. In contrast, `prediction_diagnostics()`
-requires nonconstant observed response columns.
+responses and 0 for other estimates of constant responses.
 
-## Prediction diagnostics and interpretation { #oof-prediction-diagnostics }
+## Response assessment and interpretation { #oof-prediction-diagnostics }
 
-The averaged OOF estimates are useful for plots using
-[`prediction_diagnostics()`](model_inspection.md#prediction-diagnostics). Label their
-provenance appropriately. Their pooled $R^2$ describes the averaged estimates, whereas the mean
+Plot the averaged `report.oof_predictions` on covered rows directly with the corresponding
+observed responses; see [Response assessment](model_inspection.md#response-assessment)
+for coordinate transformations and display conventions. Label their provenance appropriately. Their pooled $R^2$ describes the averaged estimates, whereas the mean
 outer-fold $R^2$ summarizes individual fits. Averaging repeated estimates can reduce error. Use
 individual fold scores to summarize held-out performance, subject to the selection and split
 provenance. The companion paper calls the inner model-selection criterion CV-MSE and held-out

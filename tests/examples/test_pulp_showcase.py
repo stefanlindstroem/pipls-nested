@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import runpy
 from pathlib import Path
 
@@ -9,6 +10,7 @@ import numpy as np
 import pytest
 from matplotlib.figure import Figure
 from sklearn import model_selection
+from sklearn.metrics import r2_score
 
 from pipls import PiPLSSearchCV
 
@@ -69,7 +71,6 @@ def test_pulp_showcase_manual_selection_and_nested(tmp_path, monkeypatch):
     assert selection.rule is None
     assert selection.predictor_rank == model.predictor_rank_
     assert report.validation_kind == "nested"
-    assert namespace["oof_diagnostics"].prediction_kind == "nested_oof"
     assert all(fold.n_components == selection.n_components for fold in report.fold_results)
     assert all(fold.selection is not None for fold in report.fold_results)
     np.testing.assert_array_equal(report.oof_prediction_counts, 1)
@@ -165,26 +166,41 @@ def test_pulp_showcase_manual_selection_and_nested(tmp_path, monkeypatch):
     assert r2_axis.get_ylim()[1] == 1.0
     assert r2_axis.get_ylabel() == r"Response-wise Nested CV $R^2$"
 
-    for name, diagnostics, x_field, y_field in (
-        ("observed_vs_predicted", namespace["oof_diagnostics"],
-         "observed_standardized", "estimated_standardized"),
-        ("residuals_vs_predicted", namespace["oof_diagnostics"],
-         "estimated_standardized", "residual_standardized"),
-        ("final_fit_observed_vs_predicted", namespace["fitted_diagnostics"],
-         "observed_standardized", "estimated_standardized"),
+    X, Y = namespace["X"], namespace["Y"]
+    covered = report.oof_prediction_counts > 0
+    Y_cs = (Y - model.y_mean_) / model.y_scale_
+    Y_oof = report.oof_predictions[covered]
+    Y_oof_cs = (Y_oof - model.y_mean_) / model.y_scale_
+    Y_fitted = model.predict(X)
+    Y_fitted_cs = (Y_fitted - model.y_mean_) / model.y_scale_
+    for name, x, y in (
+        ("observed_vs_predicted", Y_cs[covered], Y_oof_cs),
+        ("residuals_vs_predicted", Y_oof_cs, Y_cs[covered] - Y_oof_cs),
+        ("final_fit_observed_vs_predicted", Y_cs, Y_fitted_cs),
     ):
         axis = figures[f"{name}.svg"].axes[0]
         artists = {artist.get_label(): artist for artist in axis.collections}
         for index, response in enumerate(namespace["response_names"]):
             np.testing.assert_allclose(
-                artists[response].get_offsets(),
-                np.column_stack((getattr(diagnostics, x_field)[:, index],
-                                 getattr(diagnostics, y_field)[:, index])),
+                artists[response].get_offsets(), np.column_stack((x[:, index], y[:, index])),
             )
-    assert namespace["fitted_diagnostics"].prediction_kind == "fitted"
-    for name, diagnostics in (
-        ("oof_response_r2", namespace["oof_diagnostics"]),
-        ("final_fit_r2", namespace["fitted_diagnostics"]),
+    oof_r2 = r2_score(Y[covered], Y_oof, multioutput="raw_values")
+    fitted_r2 = r2_score(Y, Y_fitted, multioutput="raw_values")
+    assert oof_r2.mean() == pytest.approx(report.pooled_oof_r2)
+    metadata = json.loads(manifest.read_text())
+    for name, scores, key, kind in (
+        ("oof_response_r2", oof_r2, "analysis", "nested_oof"),
+        ("final_fit_r2", fitted_r2, "final_fit", "fitted"),
     ):
         bars = figures[f"{name}.svg"].axes[0].patches
-        np.testing.assert_allclose([bar.get_height() for bar in bars], diagnostics.response_r2)
+        np.testing.assert_allclose([bar.get_height() for bar in bars], scores)
+        assert metadata[key]["prediction_kind"] == kind
+        assert metadata[key]["response_coordinate_reference"] == "final_fitted_model"
+        np.testing.assert_allclose(
+            [entry["value"] for entry in metadata[key]["response_r2"]], scores,
+        )
+    residuals = Y_cs - Y_fitted_cs
+    summary = metadata["final_fit"]["pooled_standardized_residuals"]
+    assert summary["count"] == residuals.size
+    assert summary["mean"] == pytest.approx(residuals.mean())
+    assert summary["sample_sd"] == pytest.approx(residuals.std(ddof=1))

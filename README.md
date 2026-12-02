@@ -70,7 +70,7 @@ reference material.
 
 - [Installation](docs/installation.md) — create an isolated environment and install the package.
 - [Quick start](docs/tutorials/quick_start.md) — move from an included dataset to a fitted model and
-  prediction diagnostics.
+  response assessment.
 - [Tutorials and examples](docs/examples.md) — follow complete workflows for model selection,
   validation, and interpretation.
 - [Theory](docs/theory.md) — study the mathematical construction and paired latent modes.

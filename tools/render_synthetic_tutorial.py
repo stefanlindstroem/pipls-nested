@@ -55,7 +55,6 @@ def render_synthetic_tutorial_assets(output_dir: Path = DEFAULT_OUTPUT_DIR) -> P
     selection = example["selection"]
     rank_profile = example["rank_profile"]
     model = example["model"]
-    diagnostics = example["diagnostics"]
 
     manifest = {
         "schema_version": 1,
@@ -81,7 +80,8 @@ def render_synthetic_tutorial_assets(output_dir: Path = DEFAULT_OUTPUT_DIR) -> P
             "max_predictor_rank": search.max_predictor_rank_,
             "evaluated_component_counts": path.n_components.tolist(),
             "evaluated_predictor_ranks": rank_profile.predictor_rank.tolist(),
-            "prediction_kind": diagnostics.prediction_kind,
+            "prediction_kind": "external",
+            "response_coordinate_reference": "training_model",
             "external_test_r2": model.score(X_test, Y_test),
         },
         "figures": [

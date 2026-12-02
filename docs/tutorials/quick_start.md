@@ -44,16 +44,16 @@ to predict responses for new observations.
 ```
 
 `Y_fitted` contains the fitted responses in their original physical units.
-`diagnostics` is a `PredictionDiagnostics` result containing observed and fitted responses,
-standardized values, residuals, and measures of fit quality.
+`Y_cs` and `Y_fitted_cs` express both arrays in the fitted model's response coordinates,
+using its stored centers and scales. With response scaling disabled, `y_scale_` contains ones.
 
 ![Standardized observed versus fitted Pulp responses](../assets/generated/quick_start/observed_vs_fitted.svg)
 
-The figure plots `diagnostics.estimated_standardized` against
-`diagnostics.observed_standardized`, with a different color and marker for each response
+The figure plots `Y_fitted_cs` against `Y_cs`, with a different color and marker for each response
 (`data.target_names`). Standardization allows responses with different physical units to be
 shown on the same axes. The diagonal marks exact agreement. The title reports the arithmetic
-mean of the eight response-wise coefficients of determination (`diagnostics.response_r2`).
+mean of the eight response-wise coefficients of determination (`response_r2`, computed in
+the original response units).
 Most fitted values follow the diagonal, although the agreement varies among responses.
 
 !!! important "Fit quality is not predictive validation"

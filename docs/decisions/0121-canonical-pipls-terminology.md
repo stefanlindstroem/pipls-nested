@@ -91,11 +91,11 @@ selection. Reserve claims of independent predictive assessment for a design excl
 assessed observations from all data-dependent choices (see [0165](0165-selection-evidence-and-oof-diagnostic-boundary.md)).
 
 Retain established scikit-learn-compatible names (`predict()`, `y_pred`) and the existing
-`PredictionDiagnostics`, `prediction_diagnostics()`, `prediction_kind`, `FoldResult.predictions`
-and `OOFReport.oof_predictions` interfaces. These technical names do not certify independence.
+`FoldResult.predictions` and `OOFReport.oof_predictions` interfaces. These technical names do not
+certify independence. Existing figure-manifest provenance labels retain their meaning.
 General descriptions of prediction as a modeling objective and predictor terminology remain
 unchanged, as do bibliographic titles and existing artifact names. The display convention is
-summarized in [Model inspection](../model_inspection.md#prediction-diagnostics).
+summarized in [Model inspection](../model_inspection.md#response-assessment).
 
 ### Manuscript terminology
 

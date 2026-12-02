@@ -84,43 +84,6 @@ variation among folds.
     Independent assessment requires repeating all data-dependent selection within the outer
     training partitions or using an independent test dataset.
 
-## Inspect nested CV estimates { #inspect-nested-cv-predictions }
-
-```python
---8<-- "examples/04_pulp_real_data.py:pulp-oof-inspection-results"
-```
-
-Each observation has ten out-of-fold estimates, averaged in `report.oof_predictions` for
-these diagnostics. They are not estimates from the final fitted model. The assessment is
-conditional on the component count selected on all data. Measures computed from these averages
-differ from mean foldwise scores.
-
-### Observed versus estimated responses (nested CV) { #observed-versus-nested-cv-predicted-responses }
-
-![Pulp observed versus estimated responses (nested CV)](../assets/generated/pulp/observed_vs_predicted.svg)
-
-The figure plots `oof_diagnostics.estimated_standardized` against
-`oof_diagnostics.observed_standardized`. 
-The response series differ in how tightly they follow the identity line.
-
-### Residuals versus estimated responses (nested CV) { #residuals-versus-nested-cv-predicted-responses }
-
-![Pulp residuals versus estimated responses (nested CV)](../assets/generated/pulp/residuals_vs_predicted.svg)
-
-The figure plots `oof_diagnostics.residual_standardized` against
-`oof_diagnostics.estimated_standardized`. Residuals are observed minus estimated responses,
-here expressed on a common standardized scale. Look for systematic curvature or changes in
-spread around zero. No dominant global curvature is apparent, but this is a descriptive check.
-
-### Response-wise nested CV $R^2$
-
-![Pulp response-wise nested CV R²](../assets/generated/pulp/oof_response_r2.svg)
-
-The bars show `oof_diagnostics.response_r2` for the eight responses. As in the synthetic
-tutorial, examining individual responses reveals differences that their mean can obscure.
-The largest scores are for `s` (light-scattering coefficient) and `CSF`. These are scores
-of the averaged OOF estimates, not averages of foldwise $R^2$.
-
 ## Fit the selected model
 
 ```python
@@ -130,6 +93,44 @@ of the averaged OOF estimates, not averages of foldwise $R^2$.
 `fit_selected()` retains the accepted structural dimensions and fits the regression
 coefficients using all 46 observations. `model` is the fitted `PiPLSRegression` estimator;
 its predictions on new predictor measurements are returned in the original response units.
+
+## Inspect nested CV estimates { #inspect-nested-cv-predictions }
+
+```python
+--8<-- "examples/04_pulp_real_data.py:pulp-oof-inspection-results"
+```
+
+Each observation has ten out-of-fold estimates, averaged in original response units in
+`report.oof_predictions`. The coverage mask also permits assessment of only those observations
+with at least one estimate. For display, both observed and estimated responses are expressed
+using the final model's response means and scales. This common coordinate reference does not
+change the OOF estimates or training-fold CV scores. The assessment remains conditional on the
+component count selected on all data. Scores of the averaged estimates differ from mean
+foldwise scores.
+
+### Observed versus estimated responses (nested CV) { #observed-versus-nested-cv-predicted-responses }
+
+![Pulp observed versus estimated responses (nested CV)](../assets/generated/pulp/observed_vs_predicted.svg)
+
+The figure plots `Y_oof_cs` against `Y_cs[covered]`.
+The response series differ in how tightly they follow the identity line.
+
+### Residuals versus estimated responses (nested CV) { #residuals-versus-nested-cv-predicted-responses }
+
+![Pulp residuals versus estimated responses (nested CV)](../assets/generated/pulp/residuals_vs_predicted.svg)
+
+The figure plots `Y_cs[covered] - Y_oof_cs` against `Y_oof_cs`. Residuals are observed minus
+estimated responses, here expressed on a common standardized scale. Look for systematic curvature or changes in
+spread around zero. No dominant global curvature is apparent, but this is a descriptive check.
+
+### Response-wise nested CV $R^2$
+
+![Pulp response-wise nested CV R²](../assets/generated/pulp/oof_response_r2.svg)
+
+The bars show `oof_response_r2` for the eight responses. As in the synthetic
+tutorial, examining individual responses reveals differences that their mean can obscure.
+The largest scores are for `s` (light-scattering coefficient) and `CSF`. These are scores
+of the averaged OOF estimates, not averages of foldwise $R^2$.
 
 ## Inspect the final fit { #inspect-the-final-fitted-model }
 
@@ -142,18 +143,17 @@ to construct the final model.
 
 ![Pulp final-fit standardized observed versus fitted responses](../assets/generated/pulp/final_fit_observed_vs_predicted.svg)
 
-The figure plots `fitted_diagnostics.estimated_standardized` against
-`fitted_diagnostics.observed_standardized`. The scatter around the identity line describes
-calibration agreement.
+The figure plots `Y_fitted_cs` against `Y_cs`, using the same model coordinates as the OOF figure.
+The scatter around the identity line describes calibration agreement.
 
 ![Pulp final-fit response-wise R²](../assets/generated/pulp/final_fit_r2.svg)
 
-The bars show `fitted_diagnostics.response_r2`. Compare these fitted scores with the earlier
+The bars show `fitted_response_r2`. Compare these fitted scores with the earlier
 nested CV scores to see how the assessment changes when the model is evaluated on its training data.
 
 ![Pulp final-fit standardized residual distribution](../assets/generated/pulp/final_fit_residual_distribution.svg)
 
-The histogram pools `fitted_diagnostics.residual_standardized` across responses and overlays
+The histogram pools `fitted_residuals` across responses and overlays
 a normal density matched to their mean and sample standard deviation. This is merely a descriptive
 comparison, as pooling can hide response-specific residual patterns.
 

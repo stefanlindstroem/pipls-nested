@@ -21,7 +21,7 @@ records the fitted predictor-subspace dimension $r_\Pi$. Their separate roles ar
 - [OOF diagnostics](../oof_diagnostics.md) describes split reuse, ordered out-of-fold estimates,
   repeated-validation coverage, and the `OOFReport` contract.
 - [Model inspection](../model_inspection.md) describes fitted latent quantities, Π-PLS display
-  factors, biplot coordinates, and prediction and observation diagnostics.
+  factors, biplot coordinates, observation diagnostics, and direct response assessment.
 - [Datasets and generators](datasets.md) documents packaged datasets, the validated dataset record,
   and the synthetic generator.
 - [Reference datasets](../datasets.md) describes the packaged datasets and their provenance.

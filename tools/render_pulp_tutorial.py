@@ -25,12 +25,12 @@ import matplotlib.pyplot as plt  # noqa: E402
 import numpy as np  # noqa: E402
 from matplotlib.axes import Axes  # noqa: E402
 from matplotlib.figure import Figure  # noqa: E402
+from numpy.typing import NDArray  # noqa: E402
 from sklearn.model_selection import RepeatedKFold  # noqa: E402
 
 from pipls import PiPLSSearchCV  # noqa: E402
 from pipls.component_path import PredictorRankProfile, Selection  # noqa: E402
 from pipls.datasets import PiPLSDataset  # noqa: E402
-from pipls.inspection import PredictionDiagnostics  # noqa: E402
 from pipls.selection import EPVRank, FixedComponents, RankSearch  # noqa: E402
 from pipls.validation import OOFReport  # noqa: E402
 
@@ -322,8 +322,9 @@ def _write_manifest(
     search: PiPLSSearchCV,
     selection: Selection,
     report: OOFReport,
-    oof_diagnostics: PredictionDiagnostics,
-    fitted_diagnostics: PredictionDiagnostics,
+    oof_response_r2: NDArray[np.float64],
+    fitted_response_r2: NDArray[np.float64],
+    fitted_residuals: NDArray[np.float64],
     displayed_components: tuple[int, ...],
     epv_selection: Selection,
     epv_refit_rank: int,
@@ -358,7 +359,8 @@ def _write_manifest(
             ],
             "factor_sign_anchor": {"response": "TI", "sign": "positive"},
             "detailed_responses": list(data.target_names),
-            "prediction_kind": oof_diagnostics.prediction_kind,
+            "prediction_kind": "nested_oof",
+            "response_coordinate_reference": "final_fitted_model",
             "path_selection_explanation": {
                 "predictor_rank_relative_tolerance": (
                     DOMAIN_PREDICTOR_RELATIVE_TOLERANCE
@@ -397,23 +399,24 @@ def _write_manifest(
             "response_r2": [
                 {"response": name, "value": float(value)}
                 for name, value in zip(
-                    data.target_names, oof_diagnostics.response_r2, strict=True
+                    data.target_names, oof_response_r2, strict=True
                 )
             ],
         },
         "final_fit": {
-            "prediction_kind": fitted_diagnostics.prediction_kind,
+            "prediction_kind": "fitted",
+            "response_coordinate_reference": "final_fitted_model",
             "response_r2": [
                 {"response": name, "value": float(value)}
                 for name, value in zip(
-                    data.target_names, fitted_diagnostics.response_r2, strict=True
+                    data.target_names, fitted_response_r2, strict=True
                 )
             ],
             "pooled_standardized_residuals": {
-                "count": int(fitted_diagnostics.residual_standardized.size),
-                "mean": float(np.mean(fitted_diagnostics.residual_standardized)),
+                "count": int(fitted_residuals.size),
+                "mean": float(np.mean(fitted_residuals)),
                 "sample_sd": float(
-                    np.std(fitted_diagnostics.residual_standardized, ddof=1)
+                    np.std(fitted_residuals, ddof=1)
                 ),
             },
         },
@@ -443,7 +446,6 @@ def render_pulp_tutorial_assets(output_dir: Path = DEFAULT_OUTPUT_DIR) -> Path:
     report = showcase["report"]
     inner_cv = showcase["inner_cv"]
     outer_cv = showcase["outer_cv"]
-    oof_diagnostics = showcase["oof_diagnostics"]
     if not search.search_is_exhaustive_:
         raise RuntimeError("The Pulp domain figure requires exhaustive search.")
     if not np.all(report.oof_prediction_counts == outer_cv.n_repeats):
@@ -494,10 +496,11 @@ def render_pulp_tutorial_assets(output_dir: Path = DEFAULT_OUTPUT_DIR) -> Path:
     figure = _plot_adaptive_rank_comparison(exhaustive_profile, adaptive_profile)
     _save_svg(figure, output_dir / "adaptive_rank_comparison.svg")
 
-    fitted_diagnostics = showcase["fitted_diagnostics"]
     return _write_manifest(
         output_dir, data=data, search=search, selection=selection, report=report,
-        oof_diagnostics=oof_diagnostics, fitted_diagnostics=fitted_diagnostics,
+        oof_response_r2=showcase["oof_response_r2"],
+        fitted_response_r2=showcase["fitted_response_r2"],
+        fitted_residuals=showcase["fitted_residuals"],
         displayed_components=tuple(range(selection.n_components)),
         epv_selection=epv_selection, epv_refit_rank=epv_search.best_estimator_.predictor_rank_,
         adaptive_profile=adaptive_profile, inner_cv=inner_cv, outer_cv=outer_cv,

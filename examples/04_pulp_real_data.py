@@ -8,8 +8,10 @@ from _support.metric_plotting import response_r2_ylim
 from matplotlib.axes import Axes
 from matplotlib.figure import Figure
 from matplotlib.patches import FancyArrowPatch
+from numpy.typing import NDArray
 
 # --8<-- [start:pulp-imports]
+from sklearn.metrics import r2_score
 from sklearn.model_selection import RepeatedKFold, cross_validate
 
 from pipls import PiPLSSearchCV
@@ -18,11 +20,9 @@ from pipls.datasets import load_pulp
 from pipls.inspection import (
     BiplotCoordinates,
     PiPLSDisplayFactors,
-    PredictionDiagnostics,
     biplot_coordinates,
     latent_structure,
     pipls_display_factors,
-    prediction_diagnostics,
 )
 from pipls.metrics import neg_response_standardized_mse
 from pipls.selection import FixedComponents, RankSearch
@@ -87,17 +87,19 @@ print("Mean +/- SD across outer folds:")
 print(f"Standardized CV-MSE: {report.mean_fold_mse:.3f} +/- {report.std_fold_mse:.3f}")
 print(f"CV-R2: {report.mean_fold_r2:.3f} +/- {report.std_fold_r2:.3f}")
 
-# --8<-- [start:pulp-oof-inspection-results]
-oof_diagnostics = prediction_diagnostics(
-    Y,
-    report.oof_predictions,
-    prediction_kind="nested_oof",
-)
-# --8<-- [end:pulp-oof-inspection-results]
-
 # --8<-- [start:pulp-final-refit]
 model = search.fit_selected(X, Y, selection=selection)
 # --8<-- [end:pulp-final-refit]
+
+# --8<-- [start:pulp-oof-inspection-results]
+covered = report.oof_prediction_counts > 0
+Y_oof = report.oof_predictions[covered]
+Y_cs = (Y - model.y_mean_) / model.y_scale_
+Y_oof_cs = (Y_oof - model.y_mean_) / model.y_scale_
+oof_response_r2 = r2_score(Y[covered], Y_oof, multioutput="raw_values")
+# --8<-- [end:pulp-oof-inspection-results]
+if not report.has_complete_oof_coverage:
+    print(f"OOF coverage: {covered.sum()}/{len(Y)} observations")
 
 # --8<-- [start:pulp-fitted-model-inspection-results]
 factors = pipls_display_factors(
@@ -113,7 +115,10 @@ biplot = biplot_coordinates(structure, components=(0, 1))
 # --8<-- [end:pulp-biplot-coordinates]
 
 # --8<-- [start:pulp-final-fit-diagnostics]
-fitted_diagnostics = prediction_diagnostics(Y, model.predict(X), prediction_kind="fitted")
+Y_fitted = model.predict(X)
+Y_fitted_cs = (Y_fitted - model.y_mean_) / model.y_scale_
+fitted_residuals = Y_cs - Y_fitted_cs
+fitted_response_r2 = r2_score(Y, Y_fitted, multioutput="raw_values")
 # --8<-- [end:pulp-final-fit-diagnostics]
 
 print(f"X shape: {X.shape}; Y shape: {Y.shape}")
@@ -386,18 +391,18 @@ def plot_weighted_response_directions(
 
 
 def plot_response_diagnostics(
-    diagnostics: PredictionDiagnostics,
+    observed: NDArray[np.float64],
+    estimated: NDArray[np.float64],
+    response_r2: NDArray[np.float64],
     *,
     response_names: tuple[str, ...],
+    fitted: bool = False,
     residuals: bool = False,
 ) -> Figure:
     """Plot standardized responses or residuals, retaining their provenance."""
-    fitted = diagnostics.prediction_kind == "fitted"
     estimate_label = "Fitted" if fitted else "Estimated"
-    observed = diagnostics.observed_standardized
-    estimated = diagnostics.estimated_standardized
     x = estimated if residuals else observed
-    y = diagnostics.residual_standardized if residuals else estimated
+    y = observed - estimated if residuals else estimated
     figure, axis = plt.subplots(figsize=(7.2, 5.4), layout="constrained")
     markers = ("o", "s", "^", "D", "v", "P", "X", "<")
     colors = plt.get_cmap("tab10")
@@ -427,7 +432,7 @@ def plot_response_diagnostics(
     if residuals:
         title += " residuals"
     else:
-        title += f"\nMean $R^2$ = {diagnostics.response_r2.mean():.2f}"
+        title += f"\nMean $R^2$ = {response_r2.mean():.2f}"
     axis.set_title(title)
     axis.set_axisbelow(True)
     axis.grid(alpha=0.2)
@@ -436,20 +441,20 @@ def plot_response_diagnostics(
 
 
 def plot_response_r2(
-    diagnostics: PredictionDiagnostics,
+    response_r2: NDArray[np.float64],
     *,
     response_names: tuple[str, ...],
+    fitted: bool = False,
 ) -> Figure:
-    fitted = diagnostics.prediction_kind == "fitted"
     figure, axis = plt.subplots(figsize=(7.4, 5.0), layout="constrained")
     positions = np.arange(len(response_names))
     colors = plt.get_cmap("tab10")
-    axis.bar(positions, diagnostics.response_r2, color=colors(positions))
+    axis.bar(positions, response_r2, color=colors(positions))
     axis.axhline(0.0, linewidth=0.8, linestyle="--", color="0.35")
     axis.set_xticks(positions, response_names, rotation=45, ha="right")
     axis.set_xlabel("Response")
     axis.set_ylabel(r"Fitted $R^2$" if fitted else r"Response-wise Nested CV $R^2$")
-    axis.set_ylim(*response_r2_ylim(diagnostics.response_r2))
+    axis.set_ylim(*response_r2_ylim(response_r2))
     title = "Final fit" if fitted else "Conditional nested CV"
     axis.set_title(f"Pulp: {title}")
     axis.set_axisbelow(True)
@@ -458,9 +463,9 @@ def plot_response_r2(
 
 
 def plot_residual_distribution(
-    diagnostics: PredictionDiagnostics,
+    residuals: NDArray[np.float64],
 ) -> Figure:
-    residuals = diagnostics.residual_standardized.ravel()
+    residuals = residuals.ravel()
     residual_mean = float(np.mean(residuals))
     residual_std = float(np.std(residuals, ddof=1))
 
@@ -499,22 +504,24 @@ figures = {
     ),
     "predictor_rank_profile": plot_predictor_rank_profile(rank_profile),
     "observed_vs_predicted": plot_response_diagnostics(
-        oof_diagnostics, response_names=response_names,
+        Y_cs[covered], Y_oof_cs, oof_response_r2, response_names=response_names,
     ),
     "residuals_vs_predicted": plot_response_diagnostics(
-        oof_diagnostics, response_names=response_names, residuals=True,
+        Y_cs[covered], Y_oof_cs, oof_response_r2, response_names=response_names, residuals=True,
     ),
-    "oof_response_r2": plot_response_r2(oof_diagnostics, response_names=response_names),
+    "oof_response_r2": plot_response_r2(oof_response_r2, response_names=response_names),
     "biplot": plot_biplot(biplot, predictor_names=predictor_names),
     "predictor_directions": plot_predictor_directions(factors, predictor_names=predictor_names),
     "weighted_response_directions": plot_weighted_response_directions(
         factors, response_names=response_names,
     ),
     "final_fit_observed_vs_predicted": plot_response_diagnostics(
-        fitted_diagnostics, response_names=response_names,
+        Y_cs, Y_fitted_cs, fitted_response_r2, response_names=response_names, fitted=True,
     ),
-    "final_fit_r2": plot_response_r2(fitted_diagnostics, response_names=response_names),
-    "final_fit_residual_distribution": plot_residual_distribution(fitted_diagnostics),
+    "final_fit_r2": plot_response_r2(
+        fitted_response_r2, response_names=response_names, fitted=True,
+    ),
+    "final_fit_residual_distribution": plot_residual_distribution(fitted_residuals),
 }
 for name, figure in figures.items():
     _save_figure(figure, ANALYSIS_DIR / f"{name}{FIGURE_SUFFIX}")

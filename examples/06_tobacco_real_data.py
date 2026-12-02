@@ -8,6 +8,7 @@ from _support.metric_plotting import response_r2_ylim
 from matplotlib.backends.backend_pdf import PdfPages
 from matplotlib.ticker import MaxNLocator
 from numpy.typing import NDArray
+from sklearn.metrics import r2_score
 from sklearn.model_selection import KFold, cross_validate
 
 from pipls import PiPLSSearchCV
@@ -21,11 +22,9 @@ from pipls.inspection import (
     LatentStructure,
     ObservationDiagnostics,
     PiPLSDisplayFactors,
-    PredictionDiagnostics,
     latent_structure,
     observation_diagnostics,
     pipls_display_factors,
-    prediction_diagnostics,
 )
 from pipls.metrics import neg_response_standardized_mse
 from pipls.selection import MinimumCVMSE, RankSearch
@@ -90,11 +89,13 @@ def main() -> None:
     display_components = tuple(
         range(min(DISPLAY_COMPONENT_COUNT, selection.n_components))
     )
-    diagnostics = prediction_diagnostics(
-        Y,
-        conditional.oof_predictions,
-        prediction_kind="selection_conditioned_oof",
-    )
+    covered = conditional.oof_prediction_counts > 0
+    Y_oof = conditional.oof_predictions[covered]
+    Y_cs = (Y[covered] - model.y_mean_) / model.y_scale_
+    Y_oof_cs = (Y_oof - model.y_mean_) / model.y_scale_
+    response_r2 = r2_score(Y[covered], Y_oof, multioutput="raw_values")
+    if not conditional.has_complete_oof_coverage:
+        print(f"OOF coverage: {covered.sum()}/{len(Y)} observations")
 
     # Inspect the fitted model.
     factors = pipls_display_factors(model.decomposition_)
@@ -126,7 +127,9 @@ def main() -> None:
         output_path=ANALYSIS_DIR / "pipls_factors.pdf",
     )
     _write_prediction_diagnostics_report(
-        diagnostics,
+        Y_cs,
+        Y_oof_cs,
+        response_r2,
         response_names,
         response_pages,
         ANALYSIS_DIR / "prediction_diagnostics.pdf",
@@ -383,11 +386,14 @@ def _plot_pipls_factors(
 
 
 def _write_prediction_diagnostics_report(
-    diagnostics: PredictionDiagnostics,
+    observed: NDArray[np.float64],
+    estimated: NDArray[np.float64],
+    response_r2: NDArray[np.float64],
     response_names: list[str],
     response_pages: tuple[tuple[int, ...], ...],
     output_path: Path,
 ) -> None:
+    residuals = observed - estimated
     with PdfPages(output_path) as report:
         for page_number, responses in enumerate(response_pages, start=1):
             figure, axes = plt.subplots(
@@ -399,21 +405,21 @@ def _write_prediction_diagnostics_report(
             response_array = np.array(responses, dtype=np.int64)
             for response in responses:
                 axes[0].scatter(
-                    diagnostics.observed_standardized[:, response],
-                    diagnostics.estimated_standardized[:, response],
+                    observed[:, response],
+                    estimated[:, response],
                     label=response_names[response],
                     alpha=0.75,
                 )
                 axes[1].scatter(
-                    diagnostics.estimated_standardized[:, response],
-                    diagnostics.residual_standardized[:, response],
+                    estimated[:, response],
+                    residuals[:, response],
                     label=response_names[response],
                     alpha=0.75,
                 )
             identity_values = np.concatenate(
                 [
-                    diagnostics.observed_standardized[:, response_array].ravel(),
-                    diagnostics.estimated_standardized[:, response_array].ravel(),
+                    observed[:, response_array].ravel(),
+                    estimated[:, response_array].ravel(),
                 ]
             )
             identity_lower = float(identity_values.min())
@@ -438,15 +444,12 @@ def _write_prediction_diagnostics_report(
             axes[0].set_ylim(identity_limits)
             axes[0].set_aspect("equal", adjustable="box")
             axes[0].set_xlabel("Observed response (standardized)")
-            nested = diagnostics.prediction_kind == "nested_oof"
-            cv_label = "Nested CV" if nested else "CV"
-            assessment_label = "Nested CV" if nested else "selection-conditioned CV"
             axes[0].set_ylabel("Estimated response (standardized)")
             axes[1].axhline(0.0, linewidth=1.0, linestyle="--", color="0.35")
             axes[1].set_xlabel("Estimated response (standardized)")
             axes[1].set_ylabel("Standardized residual")
             positions = np.arange(len(responses))
-            page_response_r2 = diagnostics.response_r2[response_array]
+            page_response_r2 = response_r2[response_array]
             axes[2].bar(positions, page_response_r2)
             axes[2].axhline(0.0, linewidth=0.8, linestyle="--", color="0.35")
             axes[2].set_xticks(positions)
@@ -456,7 +459,7 @@ def _write_prediction_diagnostics_report(
                 ha="right",
             )
             axes[2].set_xlabel("Response")
-            axes[2].set_ylabel(rf"Response-wise {cv_label} $R^2$")
+            axes[2].set_ylabel(r"Response-wise CV $R^2$")
             axes[2].set_ylim(*response_r2_ylim(page_response_r2))
             if len(responses) > 1:
                 axes[0].legend()
@@ -464,7 +467,7 @@ def _write_prediction_diagnostics_report(
             figure.suptitle(
                 r"Tobacco $\Pi$-PLS response diagnostics — "
                 f"response page {page_number}/{len(response_pages)} — "
-                f"{assessment_label}"
+                "selection-conditioned CV"
             )
             report.savefig(figure)
             plt.close(figure)

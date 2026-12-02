@@ -8,6 +8,7 @@ from types import SimpleNamespace
 import numpy as np
 import pytest
 from matplotlib.figure import Figure
+from sklearn.metrics import r2_score
 
 from pipls import PiPLSSearchCV
 from pipls.selection import FixedComponents
@@ -46,13 +47,26 @@ def test_spectral_non_nested_workflow(
     monkeypatch.setattr(module, f'load_{dataset}', lambda: data)
     monkeypatch.setattr(module, 'ANALYSIS_DIR', tmp_path)
     # Keep the smoke test serial; also exercise a prescribed one-component fit.
+    searches = []
+
     def make_search(**kwargs):
         kwargs['n_jobs'] = 1
         if fixed_components is not None:
             kwargs['component_selection'] = FixedComponents(fixed_components)
-        return PiPLSSearchCV(**kwargs)
+        search = PiPLSSearchCV(**kwargs)
+        searches.append(search)
+        return search
 
     monkeypatch.setattr(module, 'PiPLSSearchCV', make_search)
+    # Use four actual validation folds in one case to exercise incomplete coverage.
+    if fixed_components == 1:
+        original_cross_validate = module.cross_validate
+
+        def partial_cross_validate(*args, **kwargs):
+            kwargs["cv"] = list(kwargs["cv"])[:-1]
+            return original_cross_validate(*args, **kwargs)
+
+        monkeypatch.setattr(module, "cross_validate", partial_cross_validate)
     reports = []
     original_report = OOFReport.from_cv_results
 
@@ -72,6 +86,15 @@ def test_spectral_non_nested_workflow(
 
     monkeypatch.setattr(Figure, "savefig", capture_figure)
     module.main()
+    (report,) = reports
+    (search,) = searches
+    model = search.best_estimator_
+    covered = report.oof_prediction_counts > 0
+    Y_oof = report.oof_predictions[covered]
+    observed = (Y[covered] - model.y_mean_) / model.y_scale_
+    estimated = (Y_oof - model.y_mean_) / model.y_scale_
+    scores = r2_score(Y[covered], Y_oof, multioutput="raw_values")
+    assert scores.mean() == pytest.approx(report.pooled_oof_r2)
     mse_axes = [axis for axis in saved_axes if "CV-MSE" in axis.get_ylabel()]
     assert len(mse_axes) == (2 if dataset == "tobacco" else 1)
     for axis in mse_axes:
@@ -94,6 +117,24 @@ def test_spectral_non_nested_workflow(
         assert axis.get_xlim() == axis.get_ylim()
         assert axis.get_aspect() == 1.0
         assert any("selection-conditioned CV" in text.get_text() for text in axis.figure.texts)
+        for artist in axis.collections:
+            index = data.target_names.index(artist.get_label())
+            np.testing.assert_allclose(
+                artist.get_offsets(),
+                np.column_stack((observed[:, index], estimated[:, index])),
+            )
+    residual_axes = [axis for axis in saved_axes if axis.get_ylabel() == "Standardized residual"]
+    assert len(residual_axes) == len(prediction_axes)
+    for axis in residual_axes:
+        for artist in axis.collections:
+            index = data.target_names.index(artist.get_label())
+            np.testing.assert_allclose(
+                artist.get_offsets(),
+                np.column_stack((estimated[:, index], observed[:, index] - estimated[:, index])),
+            )
+    for axis in r2_axes:
+        indices = [data.target_names.index(label.get_text()) for label in axis.get_xticklabels()]
+        np.testing.assert_allclose([bar.get_height() for bar in axis.patches], scores[indices])
     spectral_axes = [
         axis for axis in saved_axes
         if axis.get_xlabel() in {"Wavelength (nm)", "Wavenumber (cm$^{-1}$)"}
@@ -108,9 +149,12 @@ def test_spectral_non_nested_workflow(
         for ylabel in ("X loading", "Y loading"):
             loading_axis = next(axis for axis in saved_axes if axis.get_ylabel() == ylabel)
             assert loading_axis.get_legend_handles_labels()[1] == ["Component 1"]
-    assert [report.validation_kind for report in reports] == ['ordinary']
-    assert all(report.has_complete_oof_coverage for report in reports)
-    assert all(len(report.fold_results) == 5 for report in reports)
+    assert report.validation_kind == 'ordinary'
+    assert report.has_complete_oof_coverage == (fixed_components is None)
+    assert len(report.fold_results) == (4 if fixed_components == 1 else 5)
     assert (tmp_path / 'prediction_diagnostics.pdf').is_file()
     assert (tmp_path / 'latent_structure.pdf').is_file()
-    assert 'Selection-conditioned CV-MSE:' in capsys.readouterr().out
+    output = capsys.readouterr().out
+    assert 'Selection-conditioned CV-MSE:' in output
+    if fixed_components == 1:
+        assert f"OOF coverage: {covered.sum()}/{len(Y)} observations" in output

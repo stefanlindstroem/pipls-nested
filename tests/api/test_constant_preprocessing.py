@@ -4,7 +4,6 @@ import numpy as np
 import pytest
 
 from pipls import PiPLSRegression, PiPLSSearchCV
-from pipls.inspection import prediction_diagnostics
 from pipls.metrics import response_standardized_mse
 from pipls.selection import EPVRank, FixedRank, RankSearch
 
@@ -56,9 +55,3 @@ def test_search_preflight_excludes_constant_columns(rule):
     for key, ranks in search.cv_results_.items():
         if key.startswith("split") and key.endswith("_predictor_rank"):
             np.testing.assert_array_equal(ranks, 1)
-
-
-def test_inspection_rejects_noninteger_constant_response():
-    Y = np.full((30, 1), 0.1)
-    with pytest.raises(ValueError, match="constant response columns"):
-        prediction_diagnostics(Y, Y, prediction_kind="external")

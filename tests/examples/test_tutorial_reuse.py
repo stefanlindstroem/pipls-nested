@@ -7,6 +7,7 @@ from pathlib import Path
 
 import numpy as np
 import pytest
+from sklearn.metrics import r2_score
 
 
 @pytest.mark.parametrize(
@@ -44,27 +45,17 @@ def test_tutorial_uses_numbered_example(
     model = namespace["model"]
     if tutorial == "quick_start":
         assert model.n_components_ > 0
-        diagnostics = namespace["diagnostics"]
-        assert diagnostics.prediction_kind == "fitted"
+        X, Y = namespace["X"], namespace["Y"]
         response_names = namespace["data"].target_names
         axis = namespace["figure"].axes[0]
         assert [text.get_text() for text in axis.get_legend().get_texts()] == list(response_names)
         plotted = {artist.get_label(): artist.get_offsets() for artist in axis.collections}
-        for response, name in enumerate(response_names):
-            np.testing.assert_allclose(
-                plotted[name],
-                np.column_stack(
-                    (diagnostics.observed_standardized[:, response],
-                     diagnostics.estimated_standardized[:, response])
-                ),
-            )
+        offsets = [plotted[name] for name in response_names]
     else:
         selection = namespace["selection"]
         assert model.n_components_ == selection.n_components
         assert model.predictor_rank_ == selection.predictor_rank
-        assert model.predict(namespace["X_test"]).shape == namespace["Y_test"].shape
-        diagnostics = namespace["diagnostics"]
-        assert diagnostics.prediction_kind == "external"
+        X, Y = namespace["X_test"], namespace["Y_test"]
         figures = namespace["figures"]
         for name, evidence, coordinate in (
             ("component_path", namespace["path"], "n_components"),
@@ -74,11 +65,18 @@ def test_tutorial_uses_numbered_example(
             np.testing.assert_array_equal(line.get_xdata(), getattr(evidence, coordinate))
             np.testing.assert_allclose(line.get_ydata(), evidence.mean_cv_mse)
         axis = figures["observed_vs_predicted"].axes[0]
-        for response, artist in enumerate(axis.collections):
-            np.testing.assert_allclose(
-                artist.get_offsets(),
-                np.column_stack(
-                    (diagnostics.observed_standardized[:, response],
-                     diagnostics.estimated_standardized[:, response])
-                ),
-            )
+        offsets = [artist.get_offsets() for artist in axis.collections]
+
+    estimated = model.predict(X)
+    assert estimated.shape == Y.shape
+    observed_cs = (Y - model.y_mean_) / model.y_scale_
+    estimated_cs = (estimated - model.y_mean_) / model.y_scale_
+    for response, points in enumerate(offsets):
+        np.testing.assert_allclose(
+            points,
+            np.column_stack((observed_cs[:, response], estimated_cs[:, response])),
+        )
+    assert len(offsets) == Y.shape[1]
+    np.testing.assert_allclose(
+        namespace["response_r2"], r2_score(Y, estimated, multioutput="raw_values")
+    )

@@ -29,7 +29,7 @@ sections first; the longer Matplotlib rendering sections follow.
   synthetic train/test data, evaluates and first inspects the unselected component path, chooses a
   component count and creates one selection, inspects the conditional predictor-rank profile,
   refits that selection, and writes three PDF figures including
-  independent-test prediction diagnostics.
+  independent-test response assessment.
 
 Run the quick start with:
 
@@ -39,7 +39,8 @@ PYTHONPATH=src MPLBACKEND=Agg python examples/01_pulp_quick_start.py
 ```
 
 The script writes `examples/results/pulp_quick_start.pdf`. The package loader provides the
-matrices and documentary labels, while the plot uses only the standardized numerical diagnostics.
+matrices and documentary labels, while the plot uses observed and fitted responses in
+model coordinates.
 
 Example 01 intentionally uses the default `cv=5` to keep the first complete search and refit simple. Maintained analytical examples that use one ordinary five-fold regression partition
 construct `KFold(n_splits=5, shuffle=True, random_state=0)` explicitly. Example 04 instead uses
@@ -76,7 +77,9 @@ Grouped and temporal validation require application-specific sampling semantics 
 
 Both spectral examples use one shuffled five-fold partition (seed 0) and reuse the stored
 search splits for inexpensive, selection-conditioned CV diagnostics. These diagnostics are not
-independent post-selection assessments. See the [EPV policy](../docs/path_selection.md#epv-policy)
+independent post-selection assessments. Examples 04–06 express observed and OOF responses
+in the final fitted model's coordinates for display; foldwise CV-MSE retains its training-fold
+response weighting. See the [EPV policy](../docs/path_selection.md#epv-policy)
 and [selection rules](../docs/path_selection.md#search-owned-selection-rules).
 Sugarcane writes `component_path.pdf`, `pipls_factors.pdf`, `latent_structure.pdf`,
 `coefficients.pdf`, and `prediction_diagnostics.pdf`. Tobacco writes those five figures plus

@@ -3,12 +3,14 @@
 from pathlib import Path
 
 import matplotlib.pyplot as plt
+import numpy as np
 from matplotlib.figure import Figure
 
 # --8<-- [start:load-pulp-data]
+from sklearn.metrics import r2_score
+
 from pipls import PiPLSSearchCV
 from pipls.datasets import load_pulp
-from pipls.inspection import PredictionDiagnostics, prediction_diagnostics
 
 data = load_pulp()
 X, Y = data.X, data.Y
@@ -21,16 +23,19 @@ model = search.best_estimator_
 
 # --8<-- [start:fitted-response-diagnostics]
 Y_fitted = model.predict(X)
-diagnostics = prediction_diagnostics(Y, Y_fitted, prediction_kind="fitted")
+Y_cs = (Y - model.y_mean_) / model.y_scale_
+Y_fitted_cs = (Y_fitted - model.y_mean_) / model.y_scale_
+response_r2 = r2_score(Y, Y_fitted, multioutput="raw_values")
 # --8<-- [end:fitted-response-diagnostics]
 
 
 def plot_fitted_responses(
-    diagnostics: PredictionDiagnostics, response_names: tuple[str, ...]
+    observed: np.ndarray,
+    fitted: np.ndarray,
+    response_r2: np.ndarray,
+    response_names: tuple[str, ...],
 ) -> Figure:
-    """Plot standardized observed and fitted Pulp responses."""
-    observed = diagnostics.observed_standardized
-    fitted = diagnostics.estimated_standardized
+    """Plot observed and fitted Pulp responses in model coordinates."""
     lower = min(float(observed.min()), float(fitted.min()))
     upper = max(float(observed.max()), float(fitted.max()))
     margin = 0.05 * (upper - lower) if upper > lower else 1.0
@@ -56,12 +61,12 @@ def plot_fitted_responses(
     axis.set_xlim(limits)
     axis.set_ylim(limits)
     axis.set_aspect("equal", adjustable="box")
-    axis.set_xlabel("Observed response (standardized)")
-    axis.set_ylabel("Fitted response (standardized)")
+    axis.set_xlabel("Observed response (model coordinates)")
+    axis.set_ylabel("Fitted response (model coordinates)")
     axis.set_title(
         rf"Observed versus fitted responses: Pulp $\Pi$-PLS"
         "\n"
-        rf"Mean response-wise $R^2$ = {diagnostics.response_r2.mean():.2f}"
+        rf"Mean response-wise $R^2$ = {response_r2.mean():.2f}"
     )
     axis.set_axisbelow(True)
     axis.grid(alpha=0.2)
@@ -69,7 +74,7 @@ def plot_fitted_responses(
     return figure
 
 
-figure = plot_fitted_responses(diagnostics, data.target_names)
+figure = plot_fitted_responses(Y_cs, Y_fitted_cs, response_r2, data.target_names)
 
 # The documentation renderer supplies an SVG path; ordinary runs produce PDF.
 output_path = globals().get(
@@ -84,5 +89,5 @@ print(
     "Selected model: "
     f"n_components={model.n_components}, predictor_rank={model.predictor_rank_}"
 )
-print(f"Mean response-wise fitted R^2: {diagnostics.response_r2.mean():.3f}")
+print(f"Mean response-wise fitted R^2: {response_r2.mean():.3f}")
 print(f"Wrote figure to {output_path}")

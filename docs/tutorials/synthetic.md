@@ -91,10 +91,11 @@ observations without repeating model selection.
 
 ![Synthetic observed versus predicted responses on independent test data](../assets/generated/synthetic/observed_vs_predicted.svg)
 
-The figure plots `diagnostics.estimated_standardized` against
-`diagnostics.observed_standardized`, with a different color and marker for each response.
+The figure plots `test_predictions_cs` against `Y_test_cs`, with a different color and marker
+for each response. Both arrays use the training model's response centers and scales,
+so no preprocessing parameters are estimated from the test set.
 The diagonal marks exact agreement. The title reports the arithmetic mean of
-`diagnostics.response_r2`, approximately 0.89 in this example.
+`response_r2`, calculated in the original response units (approximately 0.89 in this example).
 
 Unlike the [quick-start](quick_start.md) fit-quality figure, this figure uses observations not
 involved in model selection or fitting. It therefore provides independent predictive evidence.
@@ -103,7 +104,7 @@ involved in model selection or fitting. It therefore provides independent predic
 
 The mean response-wise $R^2$ summarizes predictive performance across all responses. However,
 the individual responses need not be predicted equally well. Their coefficients of determination
-are available in `diagnostics.response_r2`.
+are available in `response_r2`.
 
 ```python
 --8<-- "examples/02_synthetic_path_selection.py:inspect-synthetic-response-r2"

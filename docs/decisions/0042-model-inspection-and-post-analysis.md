@@ -4,7 +4,7 @@
 
 Accepted, with ordinary-PLS comparison ownership refined by Decision 0045 and rendering ownership
 refined by Decision 0083. The
-separation of selection diagnostics, fitted-model interpretation, prediction diagnostics,
+separation of selection diagnostics, fitted-model interpretation, response assessment,
 immutable inspection results, optional plotting, explicit labels, physical axes, and canonical
 artifacts remains in force. The corrective API, numbered-example, artifact, and boundary-test
 migration required by Decision 0045 is complete.
@@ -42,14 +42,14 @@ The repository distinguishes three analysis stages:
    factorization and the shared PLS-family score, loading, coefficient, biplot, and observation
    quantities. These plots describe the fitted model and are not validation results. Ordinary PLS
    remains a component-path comparator rather than a second post-analysis model.
-3. **Prediction diagnostics.** Observed-versus-estimated and residual displays use response estimates
-   supplied explicitly by the caller. Every diagnostic records whether the values are fitted,
-   fixed-parameter out-of-fold, selection-conditioned out-of-fold, nested out-of-fold, or external-test.
+3. **Response assessment.** Observed-versus-estimated and residual displays use the response arrays
+   directly. Identify whether the values are fitted, fixed-parameter out-of-fold,
+   selection-conditioned out-of-fold, nested out-of-fold, or independent-test estimates.
    Display terminology follows [Decision 0121](0121-canonical-pipls-terminology.md).
 
-Reusable numerical analysis belongs in the public `pipls.inspection` submodule. It contains pure
-NumPy computations and immutable result objects, with no pandas or Matplotlib dependency. Plotting
-and report composition are caller-owned under Decision 0083; the runtime package exposes
+Specialized latent-model inspection belongs in the public `pipls.inspection` submodule. It contains
+pure NumPy computations and immutable result objects, with no pandas or Matplotlib dependency.
+Plotting and report composition are caller-owned under Decision 0083; the runtime package exposes
 no plotting submodule or public `plot_*` convenience functions.
 
 Dataset-specific orchestration, explicit data reading, variable-name acquisition, fixed model
@@ -98,44 +98,26 @@ physical predictor axis. Numerical inspection does not read files, infer whether
 spectra, generate substitute variable names, smooth or interpolate supplied curves, or reorder a
 supplied physical axis.
 
-### Prediction-diagnostic contract
+### Response-assessment contract
 
-Prediction diagnostics accept observed responses and model-based estimates explicitly.
-The result uses `observed` and `estimated` for the original-unit matrices and `prediction_kind`
-for provenance. The estimator does not retain its training observations for plotting.
+Use `predict()` or `OOFReport.oof_predictions` with the corresponding observed responses.
+Conventional response metrics and residuals do not require a separate package result object.
+The former `PredictionDiagnostics`, `PredictionKind`, and `prediction_diagnostics()` interfaces
+are removed. The estimator does not retain its training observations for plotting.
 
-Residuals use
+For combined response displays, use the fitted reference model's response centers and scales
+for both observed and estimated values, as defined in
+[Response assessment](../model_inspection.md#response-assessment). For independent-test data,
+use the training model; for aggregated OOF estimates, use the final development-data model
+when available, or retain original response units. Repeated OOF estimates are combined in
+original units before any display transformation. The reference model is used for display only;
+CV-MSE retains its training-fold response weighting. Do not pool residuals with incompatible
+physical units when response scaling is disabled.
 
-\begin{equation}
-e_{ij}=y_{ij}-\hat y_{ij}.
-\end{equation}
-
-For a combined multivariate display, standardization is a display transformation based on the
-supplied observed responses:
-
-\begin{equation}
-z_{ij}=\frac{y_{ij}-\bar y_j}{s_j},\qquad
-\hat z_{ij}=\frac{\hat y_{ij}-\bar y_j}{s_j},\qquad
-e^{(z)}_{ij}=z_{ij}-\hat z_{ij},
-\end{equation}
-
-where $s_j$ is the sample standard deviation calculated with `ddof=1`. Constant response columns
-are rejected because their standardized diagnostics are undefined.
-
-Prediction diagnostics also include the response-wise coefficient of determination
-
-\begin{equation}
-R_j^2 = 1 -
-\frac{\sum_i (y_{ij}-\hat y_{ij})^2}
-     {\sum_i (y_{ij}-\bar y_j)^2}.
-\end{equation}
-
-The provenance label governs its interpretation: fitted-value $R^2$ is descriptive training-fit
-evidence, while OOF or external-test $R^2$ describes those supplied estimates. Diagnostic
-displays may include standardized observed-versus-estimated values, standardized residuals,
-response-wise standardized RMSE, response-wise $R^2$, and a caller-owned pooled standardized
-residual histogram with a matched normal reference. Such a histogram is descriptive rather than a
-formal normality test.
+Use scikit-learn's response-wise coefficient of determination on the aligned original-unit
+arrays, restricting OOF assessment to covered observations. The assessment design governs its
+interpretation. A pooled residual histogram with a matched normal reference is descriptive
+rather than a formal normality test.
 
 Real-data examples may calculate fixed-parameter out-of-fold predictions after the user has chosen
 component counts from the same observations. Such results are labeled
@@ -143,10 +125,9 @@ component counts from the same observations. Such results are labeled
 or external-test estimates.
 
 The maintained complete real-data workflows use response-wise selection-conditioned OOF $R^2$ as
-the preferred visible scalar response diagnostic while retaining standardized RMSE in the public
-numerical result. Response-wise OOF $R^2$ is calculated from the row-ordered OOF predictions after
-any repeated held-out predictions have been combined per observation; it is not an average of
-fold-wise $R^2$ values. Maintained response-wise $R^2$ bar plots place the upper limit at exactly
+the preferred visible scalar response diagnostic. Response-wise OOF $R^2$ is calculated from
+covered rows of the row-ordered OOF predictions after any repeated held-out predictions have
+been combined per observation; it is not an average of fold-wise $R^2$ values. Maintained response-wise $R^2$ bar plots place the upper limit at exactly
 1.0, never place the lower limit above 0.0, extend below negative values rather than clipping them,
 and show the zero reference. Fitted-value and OOF $R^2$ remain explicitly distinguished by
 prediction provenance.
@@ -203,7 +184,8 @@ only the plotted product. Pickled estimators are not analysis artifacts.
 
 Implementation proceeds as a series of small patches:
 
-1. pure Pi-PLS display-factor and prediction-diagnostic computations — complete;
+1. pure Pi-PLS display-factor and original prediction-diagnostic computations — complete (the
+   response-diagnostic API was subsequently removed);
 2. Pi-PLS decomposition and prediction plots — complete;
 3. shared score, loading, coefficient, biplot, and observation analysis under
    estimator-neutral shared names — complete;
@@ -226,7 +208,7 @@ helpers do not change as part of this decision.
   interpretation.
 - Full-data decomposition, score, loading, and coefficient plots are described as fitted-model
   views and do not imply predictive validation.
-- Prediction provenance is part of every prediction-diagnostic result and artifact; complete
+- Assessment provenance is identified in response-assessment figures and artifacts; complete
   workflows keep selection-conditioned OOF diagnostics distinct from fitted-value diagnostics of
   the final model trained on all development observations.
 - Pi-PLS-specific $P$, $D$, and $Q$ interpretation is supported without conflating rotations with

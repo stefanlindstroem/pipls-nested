@@ -7,12 +7,12 @@ import numpy as np
 from matplotlib.figure import Figure
 
 # --8<-- [start:synthetic-imports]
+from sklearn.metrics import r2_score
 from sklearn.model_selection import KFold
 
 from pipls import PiPLSSearchCV
 from pipls.component_path import ComponentPath, PredictorRankProfile
 from pipls.datasets import make_synthetic_data
-from pipls.inspection import PredictionDiagnostics, prediction_diagnostics
 
 # --8<-- [end:synthetic-imports]
 
@@ -58,11 +58,9 @@ model = search.fit_selected(
 
 # --8<-- [start:evaluate-synthetic-predictions]
 test_predictions = model.predict(X_test)
-diagnostics = prediction_diagnostics(
-    Y_test,
-    test_predictions,
-    prediction_kind="external",
-)
+Y_test_cs = (Y_test - model.y_mean_) / model.y_scale_
+test_predictions_cs = (test_predictions - model.y_mean_) / model.y_scale_
+response_r2 = r2_score(Y_test, test_predictions, multioutput="raw_values")
 # --8<-- [end:evaluate-synthetic-predictions]
 
 
@@ -126,11 +124,11 @@ def plot_predictor_rank_profile(profile: PredictorRankProfile) -> Figure:
 
 
 def plot_predicted_responses(
-    diagnostics: PredictionDiagnostics,
+    observed: np.ndarray,
+    predicted: np.ndarray,
+    response_r2: np.ndarray,
 ) -> Figure:
-    """Plot standardized observed and independently predicted responses."""
-    observed = diagnostics.observed_standardized
-    predicted = diagnostics.estimated_standardized
+    """Plot independent-test responses in training-model coordinates."""
     lower = min(float(observed.min()), float(predicted.min()))
     upper = max(float(observed.max()), float(predicted.max()))
     margin = 0.05 * (upper - lower) if upper > lower else 1.0
@@ -156,12 +154,12 @@ def plot_predicted_responses(
     axis.set_xlim(limits)
     axis.set_ylim(limits)
     axis.set_aspect("equal", adjustable="box")
-    axis.set_xlabel("Observed response (standardized)")
-    axis.set_ylabel("Predicted response (standardized)")
+    axis.set_xlabel("Observed response (model coordinates)")
+    axis.set_ylabel("Predicted response (model coordinates)")
     axis.set_title(
         "Observed versus predicted responses (independent test)"
         "\n"
-        rf"Mean response-wise $R^2$ = {diagnostics.response_r2.mean():.2f}"
+        rf"Mean response-wise $R^2$ = {response_r2.mean():.2f}"
     )
     axis.set_axisbelow(True)
     axis.grid(alpha=0.2)
@@ -172,7 +170,9 @@ def plot_predicted_responses(
 figures = {
     "component_path": plot_component_path(path),
     "predictor_rank_profile": plot_predictor_rank_profile(rank_profile),
-    "observed_vs_predicted": plot_predicted_responses(diagnostics),
+    "observed_vs_predicted": plot_predicted_responses(
+        Y_test_cs, test_predictions_cs, response_r2
+    ),
 }
 
 # The documentation renderer can override only the output location and format.
@@ -198,6 +198,6 @@ print(
 print(f"External-test R^2: {model.score(X_test, Y_test):.3f}")
 print("Response-wise external-test R^2:")
 # --8<-- [start:inspect-synthetic-response-r2]
-print(diagnostics.response_r2)
+print(response_r2)
 # --8<-- [end:inspect-synthetic-response-r2]
 print(f"Wrote figures to {ANALYSIS_DIR}")
