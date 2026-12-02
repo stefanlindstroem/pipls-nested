@@ -4,17 +4,13 @@ from typing import Any, Literal
 
 import numpy as np
 import pytest
-from sklearn.base import BaseEstimator
 from sklearn.cross_decomposition import PLSRegression
-from sklearn.exceptions import NotFittedError
 
 from pipls import PiPLSRegression
 from pipls.inspection import (
     BiplotCoordinates,
-    LatentStructure,
     ObservationDiagnostics,
     biplot_coordinates,
-    latent_structure,
     observation_diagnostics,
 )
 
@@ -48,131 +44,26 @@ def _fitted_model(kind: ModelKind) -> tuple[Any, np.ndarray]:
     return model, X
 
 
-def _unfitted_model(kind: ModelKind) -> Any:
-    if kind == "pls":
-        return PLSRegression(n_components=2)
-    return PiPLSRegression(n_components=2, predictor_rank=3)
-
-
 @pytest.mark.parametrize("kind", ["pls", "pipls"])
-def test_latent_structure_copies_public_fitted_arrays(kind: ModelKind) -> None:
-    model, _ = _fitted_model(kind)
-
-    structure = latent_structure(model)
-
-    assert isinstance(structure, LatentStructure)
-    np.testing.assert_array_equal(structure.x_scores, model.x_scores_)
-    np.testing.assert_array_equal(structure.x_loadings, model.x_loadings_)
-    np.testing.assert_array_equal(structure.y_loadings, model.y_loadings_)
-    np.testing.assert_array_equal(structure.coefficients, model.coef_)
-    assert structure.x_scores.shape == (36, 3)
-    assert structure.x_loadings.shape == (7, 3)
-    assert structure.y_loadings.shape == (3, 3)
-    assert structure.n_components == 3
-
-
-@pytest.mark.parametrize("kind", ["pls", "pipls"])
-def test_latent_structure_returns_defensive_read_only_arrays(kind: ModelKind) -> None:
-    model, _ = _fitted_model(kind)
-    structure = latent_structure(model)
-    original_score = float(structure.x_scores[0, 0])
-
-    for values in (
-        structure.x_scores,
-        structure.x_loadings,
-        structure.y_loadings,
-        structure.coefficients,
-    ):
-        assert not values.flags.writeable
-
-    model.x_scores_[0, 0] = original_score + 10.0
-    assert structure.x_scores[0, 0] == original_score
-
-    with pytest.raises(ValueError, match="read-only"):
-        structure.x_loadings[0, 0] = 0.0
-
-
-@pytest.mark.parametrize("kind", ["pls", "pipls"])
-def test_latent_structure_rejects_an_unfitted_estimator(kind: ModelKind) -> None:
-    with pytest.raises(NotFittedError):
-        latent_structure(_unfitted_model(kind))
-
-
-def test_latent_structure_rejects_an_incompatible_object() -> None:
-    with pytest.raises(TypeError, match="PLS-family estimator"):
-        latent_structure(object())  # type: ignore[arg-type]
-
-
-@pytest.mark.parametrize("kind", ["pls", "pipls"])
-def test_latent_structure_rejects_inconsistent_coefficient_shape(kind: ModelKind) -> None:
-    model, _ = _fitted_model(kind)
-    model.coef_ = np.ones((model.y_loadings_.shape[0], model.x_loadings_.shape[0] - 1))
-
-    with pytest.raises(ValueError, match=r"shape \(n_targets, n_features\)"):
-        latent_structure(model)
-
-
-@pytest.mark.parametrize("kind", ["pls", "pipls"])
-def test_latent_structure_supports_one_response(kind: ModelKind) -> None:
-    rng = np.random.default_rng(817)
-    X = rng.normal(size=(24, 5))
-    y = X[:, 0] - 0.5 * X[:, 1] + 0.1 * rng.normal(size=24)
-    if kind == "pls":
-        model = PLSRegression(n_components=1).fit(X, y)
-    else:
-        model = PiPLSRegression(
-            n_components=1,
-            predictor_rank=3,
-        ).fit(X, y)
-
-    structure = latent_structure(model)
-
-    assert structure.y_loadings.shape == (1, 1)
-    assert structure.coefficients.shape == (1, 5)
-    assert structure.y_loadings.shape[0] == 1
-
-
-@pytest.mark.parametrize("kind", ["pls", "pipls"])
-def test_latent_structure_rejects_nonfinite_fitted_arrays(kind: ModelKind) -> None:
-    model, _ = _fitted_model(kind)
-    model.x_scores_[0, 0] = np.nan
-
-    with pytest.raises(ValueError, match="finite values"):
-        latent_structure(model)
-    model.x_scores_ = np.ones_like(model.x_scores_, dtype=complex)
-    with pytest.raises(ValueError, match="x_scores_.*real-valued"):
-        latent_structure(model)
-
-
-@pytest.mark.parametrize("kind", ["pls", "pipls"])
-def test_observation_diagnostics_match_public_method_calculation(kind: ModelKind) -> None:
+def test_observation_diagnostics_match_model_coordinate_calculation(kind: ModelKind) -> None:
     model, X = _fitted_model(kind)
+    center = X.mean(axis=0) if kind == "pls" else model.x_mean_
+    scale = X.std(axis=0, ddof=1) if kind == "pls" else model.x_scale_
+    scores = model.x_scores_
+    residuals = (X - center) / scale - scores @ model.x_loadings_.T
+    diagnostics = observation_diagnostics(scores, residuals, training_scores=scores)
 
-    diagnostics = observation_diagnostics(model, X)
-    with pytest.raises(ValueError, match="X.*real-valued"):
-        observation_diagnostics(model, X + 1j)
-
-    training_scores = model.x_scores_
-    center = np.mean(training_scores, axis=0)
-    centered_training = training_scores - center
-    covariance = centered_training.T @ centered_training / (len(training_scores) - 1)
-    scores = np.asarray(model.transform(X), dtype=np.float64)
-    centered_scores = scores - center
+    centered_scores = scores - scores.mean(axis=0)
+    covariance = centered_scores.T @ centered_scores / (len(scores) - 1)
     expected_distance = np.einsum(
-        "ij,jk,ik->i",
-        centered_scores,
-        np.linalg.pinv(covariance),
-        centered_scores,
+        "ij,jk,ik->i", centered_scores, np.linalg.pinv(covariance), centered_scores,
     )
     reconstructed = np.asarray(model.inverse_transform(scores), dtype=np.float64)
-    expected_residual = np.sum((X - reconstructed) ** 2, axis=1)
+    expected_residual = np.sum(((X - reconstructed) / scale) ** 2, axis=1)
 
     assert isinstance(diagnostics, ObservationDiagnostics)
     np.testing.assert_allclose(diagnostics.score_distance, expected_distance)
-    np.testing.assert_allclose(
-        diagnostics.x_reconstruction_residual,
-        expected_residual,
-    )
+    np.testing.assert_allclose(diagnostics.x_reconstruction_residual, expected_residual)
     assert diagnostics.score_distance.shape == (len(X),)
     assert not diagnostics.score_distance.flags.writeable
     assert not diagnostics.x_reconstruction_residual.flags.writeable
@@ -181,25 +72,67 @@ def test_observation_diagnostics_match_public_method_calculation(kind: ModelKind
 @pytest.mark.parametrize("kind", ["pls", "pipls"])
 def test_observation_diagnostics_accept_external_observations(kind: ModelKind) -> None:
     model, X = _fitted_model(kind)
+    X_test = np.random.default_rng(442).normal(loc=2.0, size=(5, X.shape[1]))
+    scores = model.transform(X_test)
+    scale = X.std(axis=0, ddof=1) if kind == "pls" else model.x_scale_
+    residuals = (X_test - model.inverse_transform(scores)) / scale
+    training_scores = model.x_scores_
+    diagnostics = observation_diagnostics(scores, residuals, training_scores=training_scores)
+    centered = scores - training_scores.mean(axis=0)
+    expected = np.einsum(
+        "ij,jk,ik->i", centered, np.linalg.pinv(np.cov(training_scores, rowvar=False)), centered,
+    )
+    np.testing.assert_allclose(diagnostics.score_distance, expected)
+    np.testing.assert_allclose(diagnostics.x_reconstruction_residual, np.sum(residuals**2, axis=1))
+    single = observation_diagnostics(scores[:1], residuals[:1], training_scores=training_scores)
+    np.testing.assert_allclose(single.score_distance, expected[:1])
+    np.testing.assert_allclose(single.x_reconstruction_residual, np.sum(residuals[:1]**2, axis=1))
 
-    diagnostics = observation_diagnostics(model, X[:5])
 
-    assert diagnostics.score_distance.shape == (5,)
-    assert diagnostics.x_reconstruction_residual.shape == (5,)
+def test_observation_diagnostics_validate_input_matrices() -> None:
+    scores = np.eye(2)
+    residuals = np.ones((2, 3))
+    with pytest.raises(ValueError, match="same number of observations"):
+        observation_diagnostics(scores, residuals[:1], training_scores=scores)
+    with pytest.raises(ValueError, match="same number of components"):
+        observation_diagnostics(scores, residuals, training_scores=np.eye(3))
+    with pytest.raises(ValueError, match="at least two training observations"):
+        observation_diagnostics(scores, residuals, training_scores=scores[:1])
+    for invalid, message in (
+        (np.ones(2), "two-dimensional"),
+        (np.empty((0, 2)), "at least one row and one column"),
+        (np.full((2, 2), np.nan), "finite values"),
+        (np.eye(2, dtype=complex), "real-valued"),
+    ):
+        with pytest.raises(ValueError, match=f"x_scores.*{message}"):
+            observation_diagnostics(invalid, residuals, training_scores=scores)
+        with pytest.raises(ValueError, match=f"x_residuals.*{message}"):
+            observation_diagnostics(scores, invalid, training_scores=scores)
+        with pytest.raises(ValueError, match=f"training_scores.*{message}"):
+            observation_diagnostics(scores, residuals, training_scores=invalid)
 
 
-@pytest.mark.parametrize("kind", ["pls", "pipls"])
-def test_observation_diagnostics_rejects_wrong_feature_count(kind: ModelKind) -> None:
-    model, X = _fitted_model(kind)
-
-    with pytest.raises(ValueError, match="fitted number of predictor columns"):
-        observation_diagnostics(model, X[:, :-1])
-
-
-@pytest.mark.parametrize("kind", ["pls", "pipls"])
-def test_observation_diagnostics_rejects_unfitted_estimator(kind: ModelKind) -> None:
-    with pytest.raises(NotFittedError):
-        observation_diagnostics(_unfitted_model(kind), np.ones((4, 3)))
+@pytest.mark.parametrize("scale_x", [True, False])
+def test_observation_diagnostics_follow_fitted_predictor_scaling(scale_x: bool) -> None:
+    X, Y = _data()
+    unit_factors = np.geomspace(0.1, 100.0, X.shape[1])
+    results = []
+    for predictors in (X, X * unit_factors):
+        model = PiPLSRegression(
+            n_components=3, predictor_rank=5, scale_x=scale_x,
+        ).fit(predictors, Y)
+        scores = model.x_scores_
+        residuals = (predictors - model.x_mean_) / model.x_scale_ - scores @ model.x_loadings_.T
+        diagnostics = observation_diagnostics(scores, residuals, training_scores=scores)
+        reconstructed = model.inverse_transform(scores)
+        expected = np.sum(((predictors - reconstructed) / model.x_scale_) ** 2, axis=1)
+        np.testing.assert_allclose(diagnostics.x_reconstruction_residual, expected)
+        results.append(diagnostics)
+    if scale_x:
+        np.testing.assert_allclose(results[0].score_distance, results[1].score_distance)
+        np.testing.assert_allclose(
+            results[0].x_reconstruction_residual, results[1].x_reconstruction_residual,
+        )
 
 
 @pytest.mark.parametrize("kind", ["pls", "pipls"])
@@ -207,14 +140,13 @@ def test_biplot_coordinates_preserve_reconstruction_and_balance_norms(
     kind: ModelKind,
 ) -> None:
     model, _ = _fitted_model(kind)
-    structure = latent_structure(model)
-    scores_before = structure.x_scores.copy()
-    loadings_before = structure.x_loadings.copy()
+    scores_before = model.x_scores_.copy()
+    loadings_before = model.x_loadings_.copy()
 
-    coordinates = biplot_coordinates(structure, components=(0, 2))
+    coordinates = biplot_coordinates(model.x_scores_, model.x_loadings_, components=(0, 2))
 
     assert isinstance(coordinates, BiplotCoordinates)
-    expected = structure.x_scores[:, [0, 2]] @ structure.x_loadings[:, [0, 2]].T
+    expected = model.x_scores_[:, [0, 2]] @ model.x_loadings_[:, [0, 2]].T
     reconstructed = coordinates.sample_coordinates @ coordinates.predictor_coordinates.T
     np.testing.assert_allclose(reconstructed, expected)
     np.testing.assert_allclose(
@@ -222,8 +154,8 @@ def test_biplot_coordinates_preserve_reconstruction_and_balance_norms(
         np.linalg.norm(coordinates.predictor_coordinates, axis=0),
     )
     np.testing.assert_array_equal(coordinates.component_indices, np.array([0, 2]))
-    assert coordinates.sample_coordinates.shape[0] == structure.x_scores.shape[0]
-    assert coordinates.predictor_coordinates.shape[0] == structure.x_loadings.shape[0]
+    assert coordinates.sample_coordinates.shape[0] == model.x_scores_.shape[0]
+    assert coordinates.predictor_coordinates.shape[0] == model.x_loadings_.shape[0]
     for values in (
         coordinates.sample_coordinates,
         coordinates.predictor_coordinates,
@@ -231,8 +163,8 @@ def test_biplot_coordinates_preserve_reconstruction_and_balance_norms(
         coordinates.scaling_factors,
     ):
         assert not values.flags.writeable
-    np.testing.assert_array_equal(structure.x_scores, scores_before)
-    np.testing.assert_array_equal(structure.x_loadings, loadings_before)
+    np.testing.assert_array_equal(model.x_scores_, scores_before)
+    np.testing.assert_array_equal(model.x_loadings_, loadings_before)
 
 
 @pytest.mark.parametrize(
@@ -247,62 +179,43 @@ def test_biplot_coordinates_reject_invalid_component_selections(
     components: tuple[int, ...],
     message: str,
 ) -> None:
-    with pytest.raises(ValueError, match=message):
-        biplot_coordinates(_structure_for_biplot(), components=components)
-
-
-def test_biplot_coordinates_reject_zero_norm_loadings() -> None:
-    structure = _structure_for_biplot()
-    x_loadings = structure.x_loadings.copy()
-    x_loadings[:, 1] = 0.0
-    invalid = LatentStructure(
-        x_scores=structure.x_scores,
-        x_loadings=x_loadings,
-        y_loadings=structure.y_loadings,
-        coefficients=structure.coefficients,
-    )
-
-    with pytest.raises(ValueError, match="X-loading columns"):
-        biplot_coordinates(invalid, components=(0, 1))
-
-
-def _structure_for_biplot() -> LatentStructure:
     model, _ = _fitted_model("pls")
-    return latent_structure(model)
+    with pytest.raises(ValueError, match=message):
+        biplot_coordinates(model.x_scores_, model.x_loadings_, components=components)
 
 
-class _ExtremeObservationModel(BaseEstimator):
-    def __init__(self, *, reconstruct_sign: float = 1.0) -> None:
-        self.x_scores_ = np.array(
-            [[-1.0e200, 0.0], [1.0e200, 0.0], [0.0, 1.0e200]],
-            dtype=np.float64,
-        )
-        self.x_loadings_ = np.eye(2)
-        self.y_loadings_ = np.eye(2)
-        self.coef_ = np.eye(2)
-        self._reconstruct_sign = reconstruct_sign
+def test_biplot_coordinates_reject_zero_norm_columns() -> None:
+    scores = np.eye(2)
+    loadings = np.eye(2)
+    with pytest.raises(ValueError, match="X-loading columns"):
+        biplot_coordinates(scores, np.zeros_like(loadings))
+    with pytest.raises(ValueError, match="score columns"):
+        biplot_coordinates(np.zeros_like(scores), loadings)
 
-    def fit(self, X: object, y: object) -> _ExtremeObservationModel:
-        del X, y
-        return self
 
-    def transform(self, X: object) -> np.ndarray:
-        return np.asarray(X, dtype=np.float64)
-
-    def inverse_transform(self, X: object) -> np.ndarray:
-        return self._reconstruct_sign * np.asarray(X, dtype=np.float64)
+def test_biplot_coordinates_validate_input_matrices() -> None:
+    scores = np.eye(2)
+    loadings = np.eye(2)
+    with pytest.raises(ValueError, match="same number of components"):
+        biplot_coordinates(scores, np.ones((3, 3)))
+    for invalid, message in (
+        (np.ones(2), "two-dimensional"),
+        (np.empty((0, 2)), "at least one row and one column"),
+        (np.full((2, 2), np.nan), "finite values"),
+        (np.eye(2, dtype=complex), "real-valued"),
+    ):
+        with pytest.raises(ValueError, match=f"x_scores.*{message}"):
+            biplot_coordinates(invalid, loadings)
+        with pytest.raises(ValueError, match=f"x_loadings.*{message}"):
+            biplot_coordinates(scores, invalid)
 
 
 def test_biplot_coordinates_handle_extreme_representable_norms() -> None:
-    structure = LatentStructure(
-        x_scores=np.array([[1.0e200, 0.0], [0.0, 1.0e200]]),
-        x_loadings=np.array([[1.0e-200, 0.0], [0.0, 1.0e-200]]),
-        y_loadings=np.eye(2),
-        coefficients=np.eye(2),
-    )
+    scores = np.array([[1.0e200, 0.0], [0.0, 1.0e200]])
+    loadings = np.array([[1.0e-200, 0.0], [0.0, 1.0e-200]])
 
     with np.errstate(all="raise"):
-        coordinates = biplot_coordinates(structure)
+        coordinates = biplot_coordinates(scores, loadings)
 
     assert np.all(np.isfinite(coordinates.sample_coordinates))
     assert np.all(np.isfinite(coordinates.predictor_coordinates))
@@ -313,19 +226,22 @@ def test_biplot_coordinates_handle_extreme_representable_norms() -> None:
 
 
 def test_observation_diagnostics_handle_extreme_score_covariance() -> None:
-    model = _ExtremeObservationModel()
-    X = model.x_scores_.copy()
-
+    scores = np.array([[-1.0e200, 0.0], [1.0e200, 0.0], [0.0, 1.0e200]])
     with np.errstate(all="raise"):
-        diagnostics = observation_diagnostics(model, X)
+        diagnostics = observation_diagnostics(scores, np.zeros((3, 2)), training_scores=scores)
 
-    assert np.all(np.isfinite(diagnostics.score_distance))
+    np.testing.assert_allclose(diagnostics.score_distance, np.full(3, 4.0 / 3.0))
     np.testing.assert_array_equal(diagnostics.x_reconstruction_residual, np.zeros(3))
+    # A singular covariance uses the Moore--Penrose inverse, not an ordinary inverse.
+    singular_scores = np.array([[-1.0, -1.0], [0.0, 0.0], [1.0, 1.0]])
+    singular = observation_diagnostics(
+        singular_scores, np.zeros((3, 2)), training_scores=singular_scores,
+    )
+    np.testing.assert_allclose(singular.score_distance, [1.0, 0.0, 1.0], atol=1e-14)
 
 
 def test_observation_diagnostics_reject_unrepresentable_reconstruction_residuals() -> None:
-    model = _ExtremeObservationModel(reconstruct_sign=-1.0)
-    X = np.array([[np.finfo(np.float64).max, 0.0]])
-
-    with pytest.raises(ValueError, match="X reconstruction error cannot be represented"):
-        observation_diagnostics(model, X)
+    scores = np.eye(2)
+    residuals = np.array([[np.finfo(np.float64).max, 0.0], [0.0, 0.0]])
+    with pytest.raises(ValueError, match="x_reconstruction_residual cannot be represented"):
+        observation_diagnostics(scores, residuals, training_scores=scores)

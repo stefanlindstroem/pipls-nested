@@ -143,7 +143,36 @@ def test_pulp_showcase_manual_selection_and_nested(tmp_path, monkeypatch):
     assert pdf_image.get_clim() == image.get_clim()
     np.testing.assert_array_equal(pdf_image.get_cmap().get_bad(), image.get_cmap().get_bad())
 
+    decomposition = model.decomposition_
+    P = decomposition.predictor_directions
+    Q = decomposition.response_directions
+    dilation = decomposition.dilation
+    pivots = np.argmax(np.abs(P), axis=0)
+    predictor_signs = np.where(P[pivots, np.arange(dilation.size)] < 0, -1.0, 1.0)
+    anchor = Q[namespace["response_names"].index("TI")]
+    signs = np.where(anchor == 0, predictor_signs, np.sign(anchor))
+    for name, expected in (
+        ("predictor_directions", P * signs),
+        ("weighted_response_directions", Q * signs * dilation),
+    ):
+        axis = figures[f"{name}.svg"].axes[0]
+        np.testing.assert_array_equal(
+            np.column_stack([[bar.get_height() for bar in bars] for bars in axis.containers]),
+            expected,
+        )
+    np.testing.assert_allclose(
+        namespace["predictor_directions"] @ namespace["weighted_response_directions"].T,
+        decomposition.standardized_regression_map, atol=1e-14,
+    )
     biplot = namespace["biplot"]
+    np.testing.assert_allclose(
+        biplot.sample_coordinates,
+        model.x_scores_[:, :2] * signs[:2] * biplot.scaling_factors,
+    )
+    np.testing.assert_allclose(
+        biplot.predictor_coordinates,
+        model.x_loadings_[:, :2] * signs[:2] / biplot.scaling_factors,
+    )
     biplot_axis = figures["biplot.svg"].axes[0]
     np.testing.assert_array_equal(
         biplot_axis.collections[0].get_offsets(), biplot.sample_coordinates

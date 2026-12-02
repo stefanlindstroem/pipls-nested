@@ -39,8 +39,8 @@ post-selection validation.
 ### Pi-PLS-specific factorization inspection
 
 Inspection of $P$, $D$, $Q$, $QD$, and the identity $PDQ^\mathsf{T}$ is specific to Pi-PLS. The
-numerical API therefore retains the explicit name `pipls_display_factors()`. Rendering is
-caller-owned under Decision 0083.
+fitted `decomposition_` supplies these quantities directly, with $QD$ calculated by column-wise
+multiplication. Sign orientation and rendering are caller-owned under Decisions 0110 and 0083.
 
 The terminology is predictor rotations or predictor directions for $P$, dilation values for $D$,
 and response rotations or dilation-weighted response directions for $Q$ and $QD$. These quantities
@@ -57,10 +57,12 @@ The following analyses use estimator-neutral numerical terminology:
 - score-distance and X-reconstruction-residual diagnostics;
 - observed-versus-estimated and residual diagnostics.
 
-Public latent-model inspection functions may accept a fitted `PLSRegression` or
-`PiPLSRegression` when the object exposes the required fitted attributes and transformations. The
-API validates that structural contract rather than restricting use through a concrete estimator
-type. Response assessment uses the response arrays and conventional metrics directly, as specified
+Scores, loadings, and coefficients are taken directly from fitted estimator attributes.
+Balanced biplots accept matching score and X-loading arrays. Observation diagnostics accept
+assessed scores, predictor reconstruction errors, and training scores directly, as specified
+in [Decision 0042](0042-model-inspection-and-post-analysis.md). The caller establishes the
+predictor coordinates and score basis; no estimator protocol is required. Response assessment
+uses the response arrays and conventional metrics directly, as specified
 in [Decision 0042](0042-model-inspection-and-post-analysis.md#response-assessment-contract).
 Rendering remains caller-owned.
 

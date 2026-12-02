@@ -12,6 +12,8 @@ cross-validation makes this example more time-consuming than the first two.
 ## Assemble the data
 
 ```python
+import numpy as np
+
 --8<-- "examples/04_pulp_real_data.py:pulp-imports"
 ```
 
@@ -163,10 +165,12 @@ comparison, as pooling can hide response-specific residual patterns.
 --8<-- "examples/04_pulp_real_data.py:pulp-fitted-model-inspection-results"
 ```
 
-`structure` describes the standard PLS-family latent structure, whereas `factors` contains
-the Π-PLS-specific paired directions and dilations. The signs of the paired directions are
-arbitrary; for display we orient the response directions toward positive tensile index (`TI`),
-with matching signs for the predictor directions. This does not change predictions.
+The fitted directions and dilations come directly from `model.decomposition_`. The signs of
+paired directions are arbitrary; for display we orient each response direction toward positive
+tensile index (`TI`), falling back to the largest-magnitude predictor entry when the TI entry
+is zero. Apply the same signs to the predictor directions, scores and reconstruction loadings
+so the figures use consistent component orientations. The fitted model and its predictions
+are unchanged.
 
 ### Score-loading biplot
 
@@ -184,14 +188,14 @@ directions, while `Shives` contrasts with several curl descriptors.
 
 ![Pulp predictor directions](../assets/generated/pulp/predictor_directions.svg)
 
-The bars plot the columns of `factors.predictor_directions` ($\mathbf P$), one per selected
+The bars plot the columns of `predictor_directions` ($\mathbf P$), one per selected
 component. These orthonormal directions belong to the regression factorization, which are different from the X reconstruction loadings.
 
 ### Weighted response directions
 
 ![Pulp weighted response directions](../assets/generated/pulp/weighted_response_directions.svg)
 
-The bars plot `factors.weighted_response_directions` ($\mathbf Q\mathbf D$). Column $k$
+The bars plot `weighted_response_directions` ($\mathbf Q\mathbf D$). Column $k$
 combines the response direction $Q_{:k}$ with its dilation $D_k$. Interpret each column
 alongside the corresponding predictor direction in the preceding figure.
 

@@ -12,12 +12,6 @@ from sklearn.model_selection import KFold, cross_validate
 from pipls import PiPLSSearchCV
 from pipls.component_path import ComponentPath, Selection
 from pipls.datasets import load_sugarcane
-from pipls.inspection import (
-    LatentStructure,
-    PiPLSDisplayFactors,
-    latent_structure,
-    pipls_display_factors,
-)
 from pipls.metrics import neg_response_standardized_mse
 from pipls.selection import EPVRank
 from pipls.validation import OOFReport
@@ -59,8 +53,16 @@ def main() -> None:
         print(f"OOF coverage: {covered.sum()}/{len(Y)} observations")
 
     # Inspect the fitted model.
-    factors = pipls_display_factors(model.decomposition_)
-    structure = latent_structure(model)
+    # Orient all displayed component quantities consistently.
+    decomposition = model.decomposition_
+    P = decomposition.predictor_directions
+    Q = decomposition.response_directions
+    dilation = decomposition.dilation
+    pivots = np.argmax(np.abs(P), axis=0)
+    component_signs = np.where(P[pivots, np.arange(dilation.size)] < 0.0, -1.0, 1.0)
+    predictor_directions = P * component_signs
+    response_directions = Q * component_signs
+    weighted_response_directions = response_directions * dilation
 
     # Render the results.
     _plot_component_path(
@@ -69,13 +71,16 @@ def main() -> None:
         ANALYSIS_DIR / "component_path.pdf",
     )
     _plot_pipls_factors(
-        factors,
+        predictor_directions,
+        dilation,
+        response_directions,
+        weighted_response_directions,
         wavelengths,
         response_names,
         selected_predictor_rank=model.predictor_rank_,
         output_path=ANALYSIS_DIR / "pipls_factors.pdf",
     )
-    _plot_prediction_diagnostics(
+    _plot_response_assessment(
         Y_cs,
         Y_oof_cs,
         response_r2,
@@ -83,13 +88,15 @@ def main() -> None:
         ANALYSIS_DIR / "prediction_diagnostics.pdf",
     )
     _plot_latent_structure(
-        structure,
+        model.x_scores_ * component_signs,
+        model.x_loadings_ * component_signs,
+        model.y_loadings_ * component_signs,
         wavelengths,
         response_names,
         ANALYSIS_DIR / "latent_structure.pdf",
     )
     _plot_coefficients(
-        structure,
+        model.coef_,
         wavelengths,
         response_names,
         ANALYSIS_DIR / "coefficients.pdf",
@@ -150,7 +157,10 @@ def _plot_component_path(
 
 
 def _plot_pipls_factors(
-    factors: PiPLSDisplayFactors,
+    predictor_directions: NDArray[np.float64],
+    dilation: NDArray[np.float64],
+    response_directions: NDArray[np.float64],
+    weighted_response_directions: NDArray[np.float64],
     wavelengths: NDArray[np.float64],
     response_names: list[str],
     *,
@@ -163,11 +173,11 @@ def _plot_pipls_factors(
         figsize=(12.0, 9.0),
         layout="constrained",
     )
-    n_components = factors.n_components
+    n_components = dilation.size
     for component in range(n_components):
         axes[0, 0].plot(
             wavelengths,
-            factors.predictor_directions[:, component],
+            predictor_directions[:, component],
             label=f"Component {component + 1}",
         )
     axes[0, 0].axhline(0.0, linewidth=0.8, linestyle="--", color="0.45")
@@ -177,7 +187,7 @@ def _plot_pipls_factors(
     axes[0, 0].legend()
 
     dilation_positions = np.arange(n_components)
-    axes[0, 1].bar(dilation_positions, factors.dilation)
+    axes[0, 1].bar(dilation_positions, dilation)
     axes[0, 1].set_xticks(dilation_positions)
     axes[0, 1].set_xticklabels(np.arange(1, n_components + 1))
     axes[0, 1].set_xlabel("Component")
@@ -189,13 +199,13 @@ def _plot_pipls_factors(
         offset = (component - (n_components - 1) / 2.0) * response_width
         axes[1, 0].bar(
             response_positions + offset,
-            factors.response_directions[:, component],
+            response_directions[:, component],
             width=response_width,
             label=f"Component {component + 1}",
         )
         axes[1, 1].bar(
             response_positions + offset,
-            factors.weighted_response_directions[:, component],
+            weighted_response_directions[:, component],
             width=response_width,
             label=f"Component {component + 1}",
         )
@@ -217,7 +227,7 @@ def _plot_pipls_factors(
     plt.close(figure)
 
 
-def _plot_prediction_diagnostics(
+def _plot_response_assessment(
     observed: NDArray[np.float64],
     estimated: NDArray[np.float64],
     response_r2: NDArray[np.float64],
@@ -296,7 +306,9 @@ def _plot_prediction_diagnostics(
 
 
 def _plot_latent_structure(
-    structure: LatentStructure,
+    x_scores: NDArray[np.float64],
+    x_loadings: NDArray[np.float64],
+    y_loadings: NDArray[np.float64],
     wavelengths: NDArray[np.float64],
     response_names: list[str],
     output_path: Path,
@@ -308,15 +320,15 @@ def _plot_latent_structure(
         layout="constrained",
         gridspec_kw={"width_ratios": (1.0, 1.6, 1.0)},
     )
-    n_components = min(2, structure.n_components)
+    n_components = min(2, x_scores.shape[1])
     if n_components == 2:
-        axes[0].scatter(structure.x_scores[:, 0], structure.x_scores[:, 1], alpha=0.75)
+        axes[0].scatter(x_scores[:, 0], x_scores[:, 1], alpha=0.75)
         axes[0].axvline(0.0, linewidth=0.8, linestyle="--", color="0.45")
         axes[0].set_xlabel("X score component 1")
         axes[0].set_ylabel("X score component 2")
     else:
         axes[0].scatter(
-            np.arange(structure.x_scores.shape[0]), structure.x_scores[:, 0], alpha=0.75,
+            np.arange(x_scores.shape[0]), x_scores[:, 0], alpha=0.75,
         )
         axes[0].set_xlabel("Observation")
         axes[0].set_ylabel("X score component 1")
@@ -325,7 +337,7 @@ def _plot_latent_structure(
     for component in range(n_components):
         axes[1].plot(
             wavelengths,
-            structure.x_loadings[:, component],
+            x_loadings[:, component],
             label=f"Component {component + 1}",
         )
     axes[1].axhline(0.0, linewidth=0.8, linestyle="--", color="0.45")
@@ -340,7 +352,7 @@ def _plot_latent_structure(
         offset = (component - (n_components - 1) / 2) * component_width
         axes[2].bar(
             response_positions + offset,
-            structure.y_loadings[:, component],
+            y_loadings[:, component],
             width=component_width,
             label=f"Component {component + 1}",
         )
@@ -356,7 +368,7 @@ def _plot_latent_structure(
 
 
 def _plot_coefficients(
-    structure: LatentStructure,
+    coefficients: NDArray[np.float64],
     wavelengths: NDArray[np.float64],
     response_names: list[str],
     output_path: Path,
@@ -366,7 +378,7 @@ def _plot_coefficients(
         layout="constrained",
     )
     for response, name in enumerate(response_names):
-        axis.plot(wavelengths, structure.coefficients[response], label=name)
+        axis.plot(wavelengths, coefficients[response], label=name)
     axis.axhline(0.0, linewidth=0.8, linestyle="--", color="0.45")
     axis.set_xlim(float(wavelengths[0]), float(wavelengths[-1]))
     axis.set_xlabel("Wavelength (nm)")

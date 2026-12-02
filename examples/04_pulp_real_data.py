@@ -17,13 +17,7 @@ from sklearn.model_selection import RepeatedKFold, cross_validate
 from pipls import PiPLSSearchCV
 from pipls.component_path import ComponentPath, PredictorRankProfile, Selection
 from pipls.datasets import load_pulp
-from pipls.inspection import (
-    BiplotCoordinates,
-    PiPLSDisplayFactors,
-    biplot_coordinates,
-    latent_structure,
-    pipls_display_factors,
-)
+from pipls.inspection import BiplotCoordinates, biplot_coordinates
 from pipls.metrics import neg_response_standardized_mse
 from pipls.selection import FixedComponents, RankSearch
 from pipls.validation import OOFReport
@@ -102,16 +96,26 @@ if not report.has_complete_oof_coverage:
     print(f"OOF coverage: {covered.sum()}/{len(Y)} observations")
 
 # --8<-- [start:pulp-fitted-model-inspection-results]
-factors = pipls_display_factors(
-    model.decomposition_,
-    response_index=response_names.index("TI"),
-    response_sign="positive",
-)
-structure = latent_structure(model)
+decomposition = model.decomposition_
+P = decomposition.predictor_directions
+Q = decomposition.response_directions
+dilation = decomposition.dilation
+pivots = np.argmax(np.abs(P), axis=0)
+component_signs = np.where(P[pivots, np.arange(dilation.size)] < 0.0, -1.0, 1.0)
+# Use positive TI orientation, falling back to the predictor sign at zero.
+anchor = Q[response_names.index("TI")]
+component_signs = np.where(anchor == 0.0, component_signs, np.sign(anchor))
+predictor_directions = P * component_signs
+response_directions = Q * component_signs
+weighted_response_directions = response_directions * dilation
 # --8<-- [end:pulp-fitted-model-inspection-results]
 
 # --8<-- [start:pulp-biplot-coordinates]
-biplot = biplot_coordinates(structure, components=(0, 1))
+biplot = biplot_coordinates(
+    model.x_scores_ * component_signs,
+    model.x_loadings_ * component_signs,
+    components=(0, 1),
+)
 # --8<-- [end:pulp-biplot-coordinates]
 
 # --8<-- [start:pulp-final-fit-diagnostics]
@@ -333,19 +337,19 @@ def plot_biplot(
 
 
 def plot_predictor_directions(
-    factors: PiPLSDisplayFactors,
+    predictor_directions: NDArray[np.float64],
     *,
     predictor_names: tuple[str, ...],
 ) -> Figure:
     figure, axis = plt.subplots(figsize=(10.0, 5.4), layout="constrained")
     predictor_positions = np.arange(len(predictor_names))
-    n_components = factors.n_components
+    n_components = predictor_directions.shape[1]
     predictor_width = 0.8 / n_components
     for component in range(n_components):
         offset = (component - (n_components - 1) / 2.0) * predictor_width
         axis.bar(
             predictor_positions + offset,
-            factors.predictor_directions[:, component],
+            predictor_directions[:, component],
             width=predictor_width,
             label=f"Component {component + 1}",
         )
@@ -362,19 +366,19 @@ def plot_predictor_directions(
 
 
 def plot_weighted_response_directions(
-    factors: PiPLSDisplayFactors,
+    weighted_response_directions: NDArray[np.float64],
     *,
     response_names: tuple[str, ...],
 ) -> Figure:
     figure, axis = plt.subplots(figsize=(8.2, 5.4), layout="constrained")
     response_positions = np.arange(len(response_names))
-    n_components = factors.n_components
+    n_components = weighted_response_directions.shape[1]
     response_width = 0.8 / n_components
     for component in range(n_components):
         offset = (component - (n_components - 1) / 2.0) * response_width
         axis.bar(
             response_positions + offset,
-            factors.weighted_response_directions[:, component],
+            weighted_response_directions[:, component],
             width=response_width,
             label=f"Component {component + 1}",
         )
@@ -511,9 +515,11 @@ figures = {
     ),
     "oof_response_r2": plot_response_r2(oof_response_r2, response_names=response_names),
     "biplot": plot_biplot(biplot, predictor_names=predictor_names),
-    "predictor_directions": plot_predictor_directions(factors, predictor_names=predictor_names),
+    "predictor_directions": plot_predictor_directions(
+        predictor_directions, predictor_names=predictor_names,
+    ),
     "weighted_response_directions": plot_weighted_response_directions(
-        factors, response_names=response_names,
+        weighted_response_directions, response_names=response_names,
     ),
     "final_fit_observed_vs_predicted": plot_response_diagnostics(
         Y_cs, Y_fitted_cs, fitted_response_r2, response_names=response_names, fitted=True,

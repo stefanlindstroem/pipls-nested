@@ -6,9 +6,9 @@ Accepted. Revised to separate producer-side numerical validation from result-rec
 
 ## Context
 
-The inspection layer returns frozen records including `LatentStructure`, `BiplotCoordinates`,
-`PiPLSDisplayFactors`, and `ObservationDiagnostics`. Inspection helpers perform sums of squares,
-norms, means, covariance products, and factor products that can overflow even when their inputs
+The inspection layer returns frozen records including `BiplotCoordinates`,
+and `ObservationDiagnostics`. Inspection helpers perform sums of squares,
+norms, means, and covariance products that can overflow even when their inputs
 are finite.
 
 An earlier implementation also made every result constructor an exhaustive cross-field validation
@@ -17,7 +17,7 @@ safety with storage semantics.
 
 ## Decision
 
-1. Public inspection functions validate their user/model inputs and own the semantic consistency of
+1. Public inspection functions validate their numerical inputs and own the semantic consistency of
    the records they return.
 2. Inspection result records store array fields as defensive read-only float64 or platform-integer
    copies. Their constructors do not independently revalidate all producer-owned cross-field

@@ -18,14 +18,7 @@ from pipls.component_path import (
     Selection,
 )
 from pipls.datasets import load_tobacco
-from pipls.inspection import (
-    LatentStructure,
-    ObservationDiagnostics,
-    PiPLSDisplayFactors,
-    latent_structure,
-    observation_diagnostics,
-    pipls_display_factors,
-)
+from pipls.inspection import ObservationDiagnostics, observation_diagnostics
 from pipls.metrics import neg_response_standardized_mse
 from pipls.selection import MinimumCVMSE, RankSearch
 from pipls.validation import OOFReport
@@ -98,9 +91,20 @@ def main() -> None:
         print(f"OOF coverage: {covered.sum()}/{len(Y)} observations")
 
     # Inspect the fitted model.
-    factors = pipls_display_factors(model.decomposition_)
-    structure = latent_structure(model)
-    observations = observation_diagnostics(model, X)
+    # Orient all displayed component quantities consistently.
+    decomposition = model.decomposition_
+    P = decomposition.predictor_directions
+    Q = decomposition.response_directions
+    dilation = decomposition.dilation
+    pivots = np.argmax(np.abs(P), axis=0)
+    component_signs = np.where(P[pivots, np.arange(dilation.size)] < 0.0, -1.0, 1.0)
+    predictor_directions = P * component_signs
+    response_directions = Q * component_signs
+    weighted_response_directions = response_directions * dilation
+    X_cs = (X - model.x_mean_) / model.x_scale_
+    T = model.x_scores_
+    X_residuals = X_cs - T @ model.x_loadings_.T
+    observations = observation_diagnostics(T, X_residuals, training_scores=T)
 
     # Render the results.
     _plot_component_path(
@@ -120,13 +124,16 @@ def main() -> None:
         output_path=ANALYSIS_DIR / "predictor_rank_profile.pdf",
     )
     _plot_pipls_factors(
-        factors,
+        predictor_directions,
+        dilation,
+        response_directions,
+        weighted_response_directions,
         wavenumbers,
         response_names,
         selected_predictor_rank=model.predictor_rank_,
         output_path=ANALYSIS_DIR / "pipls_factors.pdf",
     )
-    _write_prediction_diagnostics_report(
+    _write_response_assessment_report(
         Y_cs,
         Y_oof_cs,
         response_r2,
@@ -135,7 +142,9 @@ def main() -> None:
         ANALYSIS_DIR / "prediction_diagnostics.pdf",
     )
     _plot_latent_structure(
-        structure,
+        model.x_scores_ * component_signs,
+        model.x_loadings_ * component_signs,
+        model.y_loadings_ * component_signs,
         observations,
         wavenumbers,
         response_names,
@@ -143,7 +152,7 @@ def main() -> None:
         output_path=ANALYSIS_DIR / "latent_structure.pdf",
     )
     _write_coefficients_report(
-        structure,
+        model.coef_,
         wavenumbers,
         response_names,
         response_pages,
@@ -318,7 +327,10 @@ def _plot_predictor_rank_profile(
 
 
 def _plot_pipls_factors(
-    factors: PiPLSDisplayFactors,
+    predictor_directions: NDArray[np.float64],
+    dilation: NDArray[np.float64],
+    response_directions: NDArray[np.float64],
+    weighted_response_directions: NDArray[np.float64],
     wavenumbers: NDArray[np.float64],
     response_names: list[str],
     *,
@@ -331,11 +343,11 @@ def _plot_pipls_factors(
         figsize=(12.0, 9.0),
         layout="constrained",
     )
-    n_components = factors.n_components
+    n_components = dilation.size
     for component in range(n_components):
         axes[0, 0].plot(
             wavenumbers,
-            factors.predictor_directions[:, component],
+            predictor_directions[:, component],
             label=f"Component {component + 1}",
         )
     axes[0, 0].axhline(0.0, linewidth=0.8, linestyle="--", color="0.45")
@@ -345,7 +357,7 @@ def _plot_pipls_factors(
     axes[0, 0].legend()
 
     dilation_positions = np.arange(n_components)
-    axes[0, 1].bar(dilation_positions, factors.dilation)
+    axes[0, 1].bar(dilation_positions, dilation)
     axes[0, 1].set_xticks(dilation_positions)
     axes[0, 1].set_xticklabels(np.arange(1, n_components + 1))
     axes[0, 1].set_xlabel("Component")
@@ -357,13 +369,13 @@ def _plot_pipls_factors(
         offset = (component - (n_components - 1) / 2.0) * response_width
         axes[1, 0].bar(
             response_positions + offset,
-            factors.response_directions[:, component],
+            response_directions[:, component],
             width=response_width,
             label=f"Component {component + 1}",
         )
         axes[1, 1].bar(
             response_positions + offset,
-            factors.weighted_response_directions[:, component],
+            weighted_response_directions[:, component],
             width=response_width,
             label=f"Component {component + 1}",
         )
@@ -385,7 +397,7 @@ def _plot_pipls_factors(
     plt.close(figure)
 
 
-def _write_prediction_diagnostics_report(
+def _write_response_assessment_report(
     observed: NDArray[np.float64],
     estimated: NDArray[np.float64],
     response_r2: NDArray[np.float64],
@@ -474,7 +486,9 @@ def _write_prediction_diagnostics_report(
 
 
 def _plot_latent_structure(
-    structure: LatentStructure,
+    x_scores: NDArray[np.float64],
+    x_loadings: NDArray[np.float64],
+    y_loadings: NDArray[np.float64],
     observations: ObservationDiagnostics,
     wavenumbers: NDArray[np.float64],
     response_names: list[str],
@@ -488,20 +502,20 @@ def _plot_latent_structure(
         figsize=(12.0, 9.0),
         layout="constrained",
     )
-    if structure.n_components >= 2:
+    if x_scores.shape[1] >= 2:
         axes[0, 0].scatter(
-            structure.x_scores[:, 0],
-            structure.x_scores[:, 1],
+            x_scores[:, 0],
+            x_scores[:, 1],
             alpha=0.75,
         )
         axes[0, 0].axvline(0.0, linewidth=0.8, linestyle="--", color="0.45")
         axes[0, 0].set_xlabel("X score component 1")
         axes[0, 0].set_ylabel("X score component 2")
     else:
-        observation_positions = np.arange(structure.x_scores.shape[0])
+        observation_positions = np.arange(x_scores.shape[0])
         axes[0, 0].scatter(
             observation_positions,
-            structure.x_scores[:, 0],
+            x_scores[:, 0],
             alpha=0.75,
         )
         axes[0, 0].set_xlabel("Observation")
@@ -511,7 +525,7 @@ def _plot_latent_structure(
     for component in display_components:
         axes[0, 1].plot(
             wavenumbers,
-            structure.x_loadings[:, component],
+            x_loadings[:, component],
             label=f"Component {component + 1}",
         )
     axes[0, 1].axhline(0.0, linewidth=0.8, linestyle="--", color="0.45")
@@ -526,7 +540,7 @@ def _plot_latent_structure(
         offset = (series - (len(display_components) - 1) / 2) * component_width
         axes[1, 0].bar(
             response_positions + offset,
-            structure.y_loadings[:, component],
+            y_loadings[:, component],
             width=component_width,
             label=f"Component {component + 1}",
         )
@@ -543,7 +557,7 @@ def _plot_latent_structure(
         alpha=0.75,
     )
     axes[1, 1].set_xlabel("Score distance")
-    axes[1, 1].set_ylabel("Squared X-reconstruction residual")
+    axes[1, 1].set_ylabel("Squared X-reconstruction residual (model coordinates)")
     figure.suptitle(
         r"Tobacco $\Pi$-PLS latent structure and observation diagnostics"
     )
@@ -552,7 +566,7 @@ def _plot_latent_structure(
 
 
 def _write_coefficients_report(
-    structure: LatentStructure,
+    coefficients: NDArray[np.float64],
     wavenumbers: NDArray[np.float64],
     response_names: list[str],
     response_pages: tuple[tuple[int, ...], ...],
@@ -567,7 +581,7 @@ def _write_coefficients_report(
             for response in responses:
                 axis.plot(
                     wavenumbers,
-                    structure.coefficients[response],
+                    coefficients[response],
                     label=response_names[response],
                 )
             axis.axhline(0.0, linewidth=0.8, linestyle="--", color="0.45")

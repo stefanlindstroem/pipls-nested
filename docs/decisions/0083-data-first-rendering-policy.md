@@ -18,10 +18,13 @@ submodule or public `plot_*` convenience functions. Tutorials present the modeli
 identify the plotted result fields, and explain the figures without exposing rendering code.
 Numbered examples use dedicated local Matplotlib functions that consume numerical results,
 keeping scientific operations separate from chart construction and caller-controlled styling.
+The owning example or renderer may save figures directly or return them for later saving.
+Maintained examples render from in-memory results rather than intermediate CSV files;
+artifact filenames and report composition belong to the owning workflow.
 
-`biplot_coordinates()` remains package-owned because balancing score and loading coordinates is a
-numerical operation. Annotated biplots use Matplotlib arrows and endpoint labels with a small
-fixed graphical offset. Automatic label allocation is not required; users may adapt annotation
+`biplot_coordinates()` and `observation_diagnostics()` remain package-owned numerical
+operations with array-based interfaces. Annotated biplots use Matplotlib arrows and endpoint
+labels with a small fixed graphical offset. Automatic label allocation is not required; users may adapt annotation
 placement for their own figures.
 
 Matplotlib remains an optional dependency under the `examples`, `docs`, and `dev`

@@ -2,8 +2,8 @@
 
 `pipls.inspection` provides numerical results for interpreting fitted latent-variable models.
 Results are immutable defensive copies for caller-controlled visualization.
-`pipls_display_factors()` is specific to Π-PLS. Latent structure, biplot coordinates, and
-observation diagnostics also accept compatible fitted PLS estimators. Inspection requires
+Biplot coordinates accept score and loading arrays; observation diagnostics accept
+score and reconstruction-error arrays. Inspection requires
 real-valued numerical inputs. Finite real
 inputs either produce finite float64 inspection quantities or raise `ValueError` when a
 requested derived quantity is not representable.
@@ -19,16 +19,39 @@ A fitted `PiPLSRegression` represents its centered and scaled regression map as
 \mathbf{B}_{\mathrm{cs}}=\mathbf{P}\mathbf{D}\mathbf{Q}^{\mathsf T}.
 \end{equation}
 
-`pipls_display_factors()` returns copied factors with deterministic display signs. Applying the same
-sign to paired columns of $\mathbf{P}$ and $\mathbf{Q}$ leaves the regression map unchanged. The
-default convention makes the first largest-magnitude predictor entry nonnegative; a selected
-response can instead anchor the orientation. These sign choices affect display orientation
-only; the fitted regression map is invariant. Physical effects require separate evidence.
+Use the fitted decomposition directly:
+
+```python
+decomposition = model.decomposition_
+P = decomposition.predictor_directions
+d = decomposition.dilation
+Q = decomposition.response_directions
+QD = Q * d
+```
+
+The factor arrays are read-only. For display, the analyst may choose paired component signs.
+For example, orient each component so its first largest-magnitude predictor entry is nonnegative:
+
+```python
+import numpy as np
+
+pivots = np.argmax(np.abs(P), axis=0)
+signs = np.where(P[pivots, np.arange(d.size)] < 0.0, -1.0, 1.0)
+P_display = P * signs
+Q_display = Q * signs
+QD_display = Q_display * d
+```
+
+Applying the same sign to paired columns of $\mathbf{P}$ and $\mathbf{Q}$ leaves the
+regression map unchanged. A selected response can instead anchor the orientation, as in the
+[Pulp tutorial](tutorials/pulp.md#interpret-representative-fitted-model-plots). Apply the
+same signs to score and loading columns when interpreting the same components across figures.
+Physical effects require separate evidence.
 
 ### Predictor directions { #predictor-directions }
 
 Columns of `predictor_directions` are orthonormal predictor directions $\mathbf{P}$ in the
-regression factorization. For predictor reconstruction loadings, use `latent_structure()`. See
+regression factorization. For predictor reconstruction loadings, use `model.x_loadings_`. See
 [Canonical terminology](theory.md#canonical-terminology) for the distinction.
 
 ### Dilation { #dilation }
@@ -43,66 +66,55 @@ response labels when comparing them.
 
 ### Weighted response directions { #weighted-response-directions }
 
-`weighted_response_directions` combines response-side orientation and mode strength; column $k$ is
+`Q * d` combines response-side orientation and mode strength; column $k$ is
 $D_kQ_{:k}$.
 
 Theory: [Diagonal latent coupling](theory.md#diagonal-latent-coupling).
 
-::: pipls.inspection.PiPLSDisplayFactors
-    options:
-      show_signature: false
-      members:
-        - n_components
-
-::: pipls.inspection.pipls_display_factors
-    options:
-      members: false
-
 ## Latent structure
 
-`latent_structure()` copies fitted X scores, X loadings, Y loadings, and original-unit coefficients
-in their original fitted representation. These quantities describe the supplied fitted model.
+Use the public fitted attributes of `PiPLSRegression` or `PLSRegression` directly. These
+quantities describe the fitted model in its original representation. Copy an array before
+modifying it. No intermediate inspection record is needed.
 
 ### Scores { #scores }
 
-Columns of `x_scores` locate observations in fitted latent coordinates. Proximity describes
+Columns of `model.x_scores_` locate observations in fitted latent coordinates. Proximity describes
 similarity in the displayed score coordinates. Statistical identification of groups, confidence
 regions, or outliers requires additional analysis.
 
 ### X loadings { #x-loadings }
 
-Columns of `x_loadings` describe predictor reconstruction from scores. Component signs may
+Columns of `model.x_loadings_` describe predictor reconstruction from scores. Component signs may
 reverse without changing the model. See [Canonical
 terminology](theory.md#canonical-terminology) for the distinction between reconstruction
 loadings and Π-PLS directions.
 
 ### Y loadings { #y-loadings }
 
-Columns of `y_loadings` describe responses in the fitted latent representation. With response
+Columns of `model.y_loadings_` describe responses in the fitted latent representation. With response
 scaling, they refer to the standardized fitted representation rather than original-unit responses.
 
 ### Regression coefficients { #regression-coefficients }
 
-Rows of `coefficients` contain the original-unit regression coefficients for each response, in
+Rows of `model.coef_` contain the original-unit regression coefficients for each response, in
 the estimator’s response-by-predictor orientation. Raw magnitudes are not directly
 comparable across variables with different units, and correlated predictors may share coefficient
 weight.
 
-::: pipls.inspection.LatentStructure
-    options:
-      show_signature: false
-      members:
-        - n_components
-
-::: pipls.inspection.latent_structure
-    options:
-      members: false
-
 ## Biplot coordinates { #score-loading-biplot }
 
 `biplot_coordinates()` balances two score and X-loading columns while preserving their two-component
-reconstruction. Supply exactly two distinct zero-based component indices, each with nonzero
-score and X-loading norms. For component $k$,
+reconstruction. Pass matching score and X-loading matrices directly, with exactly two distinct
+zero-based component indices, each with nonzero score and X-loading norms.
+
+```python
+from pipls.inspection import biplot_coordinates
+
+biplot = biplot_coordinates(model.x_scores_, model.x_loadings_, components=(0, 1))
+```
+
+For component $k$,
 
 \begin{equation}
 a_k=\sqrt{\frac{\lVert p_k\rVert_2}{\lVert t_k\rVert_2}},\qquad
@@ -199,9 +211,28 @@ describe performance under their respective validation protocols.
 
 - `score_distance`: squared Mahalanobis distance from the fitted training-score center, using
   the Moore–Penrose pseudoinverse of the training-score covariance matrix.
-- `x_reconstruction_residual`: squared Euclidean norm of the difference between the supplied
-  predictors and their reconstruction through `inverse_transform(transform(X))`. This is measured
-  in the estimator input coordinates and depends on the scales of the supplied predictors.
+- `x_reconstruction_residual`: squared Euclidean norm of each supplied predictor reconstruction
+  error. Its metric is determined by the coordinates of the supplied errors.
+
+For a fitted Π-PLS model, use its centered and optionally scaled predictor coordinates. For
+calibration observations:
+
+```python
+from pipls.inspection import observation_diagnostics
+
+X_cs = (X - model.x_mean_) / model.x_scale_
+T = model.x_scores_
+X_residuals = X_cs - T @ model.x_loadings_.T
+observations = observation_diagnostics(T, X_residuals, training_scores=T)
+```
+
+This evaluates the squared prediction error (SPE, or Q statistic) in the model's predictor
+coordinates. If `scale_x=False`, the fitted scales are one. For independent observations,
+use `model.transform(X_test)` for the assessed scores and the training model's predictor
+centers, scales and loadings to calculate the reconstruction errors. Keep `model.x_scores_`
+as the training-score reference. The same array interface supports other latent-variable
+methods, provided the scores use the training basis and the residuals use the intended
+predictor coordinates. No estimator-specific preprocessing is performed by the helper.
 
 Large values indicate observations that are distant in fitted score space, poorly reconstructed
 in predictor space, or both. The returned distances are descriptive quantities. Theoretical

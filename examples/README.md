@@ -81,6 +81,9 @@ independent post-selection assessments. Examples 04–06 express observed and OO
 in the final fitted model's coordinates for display; foldwise CV-MSE retains its training-fold
 response weighting. See the [EPV policy](../docs/path_selection.md#epv-policy)
 and [selection rules](../docs/path_selection.md#search-owned-selection-rules).
+Examples 04–06 use the fitted decomposition directly and apply consistent paired signs to
+factor, score and loading displays without modifying the model. Pulp anchors to positive TI;
+the spectral examples anchor to the first largest-magnitude predictor entry.
 Sugarcane writes `component_path.pdf`, `pipls_factors.pdf`, `latent_structure.pdf`,
 `coefficients.pdf`, and `prediction_diagnostics.pdf`. Tobacco writes those five figures plus
 `predictor_rank_profile.pdf`. Pulp writes twelve single-chart PDFs in `examples/results/pulp_post_analysis/`:

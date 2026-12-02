@@ -2,10 +2,23 @@
 
 ## Unreleased
 
-- Remove `pipls.inspection.prediction_diagnostics()`, `PredictionDiagnostics`, and
-  `PredictionKind` without compatibility aliases. Assess responses directly from `predict()`
-  or `OOFReport.oof_predictions` using conventional regression metrics. Maintained figures use
-  fitted-model response coordinates rather than re-estimating display centers and scales.
+- Simplify downstream analysis by removing `pipls.inspection.PredictionDiagnostics`,
+  `PredictionKind`, `prediction_diagnostics()`, `LatentStructure`, `latent_structure()`,
+  `PiPLSDisplayFactors`, and `pipls_display_factors()` without compatibility aliases.
+  Use response estimates from `predict()` or `OOFReport.oof_predictions`, conventional
+  regression metrics, fitted scores, loadings, coefficients, and `model.decomposition_`
+  directly. Calculate weighted response directions and choose consistent paired component
+  signs downstream.
+
+- Use fitted-model response coordinates in maintained assessment figures rather than
+  re-estimating display centers and scales. Evaluate Tobacco predictor reconstruction
+  errors in fitted-model predictor coordinates. CV metrics and fitted models are unchanged.
+
+- Make the remaining inspection functions estimator-independent: `biplot_coordinates()`
+  accepts matching X-score and X-loading matrices, and `observation_diagnostics()` accepts
+  assessed X scores, predictor reconstruction errors, and explicit `training_scores` instead
+  of an estimator and predictor matrix. The balancing, score-distance, and squared row-norm
+  algorithms are unchanged.
 
 - Add `PiPLSSearchCV.with_fixed_rank(X, y=None)` to resolve a predictor-information policy
   once using the configured preprocessing and return an unfitted search with `FixedRank`.

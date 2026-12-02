@@ -142,13 +142,93 @@ def test_spectral_non_nested_workflow(
     assert len(spectral_axes) == (4 if dataset == "tobacco" else 3)
     for axis in spectral_axes:
         assert axis.get_xlim() == (spectral_axis[0], spectral_axis[-1])
+    decomposition = model.decomposition_
+    P = decomposition.predictor_directions
+    Q = decomposition.response_directions
+    dilation = decomposition.dilation
+    pivots = np.argmax(np.abs(P), axis=0)
+    signs = np.where(P[pivots, np.arange(dilation.size)] < 0, -1.0, 1.0)
+    displayed_P = P * signs
+    displayed_Q = Q * signs
+    displayed_QD = displayed_Q * dilation
+    direction_axis = next(
+        axis for axis in saved_axes if axis.get_ylabel() == r"Predictor direction $P_{:k}$"
+    )
+    direction_lines = [
+        line for line in direction_axis.lines if line.get_label().startswith("Component ")
+    ]
+    np.testing.assert_array_equal(
+        np.column_stack([line.get_ydata() for line in direction_lines]), displayed_P,
+    )
+    for ylabel, expected in (
+        (r"Response direction $Q_{:k}$", displayed_Q),
+        (r"Weighted response direction $D_kQ_{:k}$", displayed_QD),
+    ):
+        axis = next(axis for axis in saved_axes if axis.get_ylabel() == ylabel)
+        np.testing.assert_array_equal(
+            np.column_stack([[bar.get_height() for bar in bars] for bars in axis.containers]),
+            expected,
+        )
+    dilation_axis = next(axis for axis in saved_axes if axis.get_ylabel() == r"Dilation $D_k$")
+    np.testing.assert_array_equal([bar.get_height() for bar in dilation_axis.patches], dilation)
+    np.testing.assert_allclose(
+        displayed_P @ displayed_QD.T, decomposition.standardized_regression_map, atol=1e-14,
+    )
+    displayed_scores = model.x_scores_ * signs
+    displayed_x_loadings = model.x_loadings_ * signs
+    displayed_y_loadings = model.y_loadings_ * signs
+    score_axis = next(
+        axis for axis in saved_axes
+        if axis.get_xlabel() in {"Observation", "X score component 1"}
+    )
+    score_positions = (
+        np.arange(len(X)) if model.x_scores_.shape[1] == 1 else displayed_scores[:, 0]
+    )
+    score_values = displayed_scores[:, min(1, model.x_scores_.shape[1] - 1)]
+    np.testing.assert_array_equal(
+        score_axis.collections[0].get_offsets(),
+        np.column_stack((score_positions, score_values)),
+    )
+    x_loading_axis = next(axis for axis in saved_axes if axis.get_ylabel() == "X loading")
+    y_loading_axis = next(axis for axis in saved_axes if axis.get_ylabel() == "Y loading")
+    x_loading_lines = [
+        line for line in x_loading_axis.lines if line.get_label().startswith("Component ")
+    ]
+    assert len(x_loading_lines) == len(y_loading_axis.containers) > 0
+    for line, bars in zip(x_loading_lines, y_loading_axis.containers, strict=True):
+        component = int(line.get_label().split()[-1]) - 1
+        assert bars.get_label() == line.get_label()
+        np.testing.assert_array_equal(line.get_ydata(), displayed_x_loadings[:, component])
+        np.testing.assert_array_equal(
+            [bar.get_height() for bar in bars], displayed_y_loadings[:, component],
+        )
+    if dataset == "tobacco":
+        diagnostic_axis = next(axis for axis in saved_axes if axis.get_xlabel() == "Score distance")
+        centered = model.x_scores_ - model.x_scores_.mean(axis=0)
+        covariance = np.cov(model.x_scores_, rowvar=False)
+        distance = np.einsum("ij,jk,ik->i", centered, np.linalg.pinv(covariance), centered)
+        residuals = (X - model.x_mean_) / model.x_scale_ - (
+            model.x_scores_ @ model.x_loadings_.T
+        )
+        np.testing.assert_allclose(
+            diagnostic_axis.collections[0].get_offsets(),
+            np.column_stack((distance, np.sum(residuals**2, axis=1))),
+        )
+    coefficient_axes = [
+        axis for axis in saved_axes if axis.get_ylabel() == "Regression coefficient"
+    ]
+    coefficient_lines = [
+        line for axis in coefficient_axes for line in axis.lines
+        if line.get_label() in data.target_names
+    ]
+    assert len(coefficient_lines) == len(data.target_names)
+    for line in coefficient_lines:
+        response = data.target_names.index(line.get_label())
+        np.testing.assert_array_equal(line.get_ydata(), model.coef_[response])
     if fixed_components == 1:
-        score_axis = next(axis for axis in saved_axes if axis.get_xlabel() == "Observation")
         assert score_axis.get_ylabel() == "X score component 1"
-        assert np.array_equal(score_axis.collections[0].get_offsets()[:, 0], np.arange(len(X)))
-        for ylabel in ("X loading", "Y loading"):
-            loading_axis = next(axis for axis in saved_axes if axis.get_ylabel() == ylabel)
-            assert loading_axis.get_legend_handles_labels()[1] == ["Component 1"]
+        assert x_loading_axis.get_legend_handles_labels()[1] == ["Component 1"]
+        assert y_loading_axis.get_legend_handles_labels()[1] == ["Component 1"]
     assert report.validation_kind == 'ordinary'
     assert report.has_complete_oof_coverage == (fixed_components is None)
     assert len(report.fold_results) == (4 if fixed_components == 1 else 5)

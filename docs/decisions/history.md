@@ -88,7 +88,7 @@ Current canonical records: [0164](0164-lean-reference-architecture.md),
 
 Inspection developed from package-owned plotters and report objects into validated immutable
 numerical results with caller-owned rendering. Intermediate atomic plotters and direct-rendering
-migration records are historical. The package owns coordinates, diagnostics, and orientation; users
+migration records are historical. The package owns biplot coordinates and observation diagnostics; users own display orientation,
 and examples own Matplotlib artists, panels, labels, layout, and file output. The maintained Pulp
 biplot now exposes chart construction and endpoint annotations in the numbered example, without
 an external label allocator.

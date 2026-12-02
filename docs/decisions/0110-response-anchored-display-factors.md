@@ -2,54 +2,40 @@
 
 ## Status
 
-Accepted.
+Accepted. Revised to make display orientation caller-owned.
 
 ## Context
 
-`pipls_display_factors()` previously resolved the sign indeterminacy of every Pi-PLS component only
-through the first largest-magnitude predictor-direction entry. That deterministic convention is a
-suitable general default, but some applications have one principal controlled response whose
-orientation is more useful for interpreting all paired components. The Pulp analysis uses tensile
-index (`TI`) in this role.
-
-The fitted decomposition intentionally contains numerical arrays rather than scientific labels, and
-`PiPLSDisplayFactors` intentionally contains factor values rather than sign-selection bookkeeping.
-Any extension must preserve those boundaries and must not change the fitted regression map.
+The fitted decomposition exposes paired directions and dilation directly. Component signs are
+indeterminate; a principal response can provide a useful reference for interpreting paired modes.
+The Pulp analysis uses tensile index (`TI`) in this role.
 
 ## Decision
 
-`pipls_display_factors()` retains its existing predictor-anchored behavior when called with only a
-`PiPLSDecomposition`. It adds keyword-only `response_index` and `response_sign` parameters:
+Use `model.decomposition_` directly. The former `pipls_display_factors()` and
+`PiPLSDisplayFactors` public interfaces are removed. Choose display signs in the downstream
+analysis, not in a second factorization record.
 
-```python
-pipls_display_factors(
-    decomposition,
-    response_index=None,
-    response_sign="positive",
-)
-```
+The spectral examples orient each component so the first largest-magnitude predictor-direction
+entry is nonnegative. Pulp instead uses a nonnegative TI response-direction entry, with the
+predictor convention as fallback when that entry is exactly zero. A caller may choose the
+opposite response orientation by negating the anchor before choosing signs.
 
-`response_index` is either `None` or a nonnegative zero-based response row. When it is supplied,
-`response_sign="positive"` orients every component so the selected response-direction entry is
-nonnegative, while `response_sign="negative"` makes it nonpositive. An exactly zero selected entry
-cannot define an orientation and therefore falls back to the existing predictor-based convention for
-that component. A negative response sign without a response index is rejected rather than ignored.
-
-The same component sign is applied to the paired columns of $P$ and $Q$; $D$ is unchanged and $QD$
-is recomputed from the signed $Q$. Therefore
+Apply the same component sign to paired columns of $P$ and $Q$, leaving $D$ unchanged. Obtain
+$QD$ by column-wise multiplication of the signed $Q$ by the dilation vector. Thus
 
 \begin{equation}
 P_{\mathrm{display}}D Q_{\mathrm{display}}^{\mathsf T}=PDQ^{\mathsf T}.
 \end{equation}
 
-The helper accepts an index rather than a response name because labels remain caller-owned. The Pulp
-example and tutorial resolve `response_names.index("TI")` explicitly and request a positive
-orientation. The result record gains no sign-convention or anchor fields.
+Apply the same signs to score and reconstruction-loading columns when displaying corresponding
+components across figures. This preserves the score-loading reconstruction. Neither fitted
+arrays nor the regression map are modified. Labels and the choice of anchor remain caller-owned.
 
 ## Consequences
 
-The default call remains backward compatible and deterministic. Applications can choose a
-scientifically meaningful response orientation without mutating the fitted estimator or exposing
-construction internals. The requested sign is a display convention, not a statement that every
-physical effect on the anchored response has that sign. Tests cover both orientations, zero-entry
-fallback, validation, regression-map preservation, and the TI-positive Pulp workflow.
+The maintained workflows retain deterministic predictor- or response-anchored factor displays
+without another public result type. Tests verify displayed quantities and reconstruction identities.
+The sign convention is not evidence that every physical effect on the anchored response has
+that sign. Conventional downstream array arithmetic is caller-owned; the remaining inspection
+numerical-safety contract is specified by Decision 0094.

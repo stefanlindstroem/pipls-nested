@@ -213,8 +213,10 @@ arbitrary result-dataclass construction.
 
 Inspection helpers must return finite derived arrays or raise `ValueError`. Display-factor sign
 changes must preserve `P D Q.T`; balanced biplot scaling must preserve the selected `T P.T`
-reconstruction; response residuals use `observed - estimated` and response standardization uses
-observed-response sample scales with `ddof=1`.
+reconstruction. Observation diagnostics use the supplied training-score reference and squared
+row norms of the supplied reconstruction errors; see
+[Decision 0042](../decisions/0042-model-inspection-and-post-analysis.md). Maintained response
+and predictor residual assessments use fitted-model coordinates.
 
 ## Numerical review
 

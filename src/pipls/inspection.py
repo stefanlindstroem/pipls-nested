@@ -4,50 +4,21 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 from dataclasses import dataclass
-from typing import Any, Literal, Protocol, cast
 
 import numpy as np
 from numpy.typing import ArrayLike, NDArray
-from sklearn.utils.validation import check_is_fitted
 
 from ._result_validation import _as_real_float_array, _read_only_float_array, _read_only_int_array
-from .decomposition import PiPLSDecomposition
 from .metrics import _range_normalized_column_mean
 
 FloatArray = NDArray[np.float64]
 IntArray = NDArray[np.intp]
 
 
-class _LatentStructureModel(Protocol):
-    """Structural fitted-model contract used by shared PLS-family analysis."""
-
-    x_scores_: ArrayLike
-    x_loadings_: ArrayLike
-    y_loadings_: ArrayLike
-    coef_: ArrayLike
-
-    def fit(self, X: ArrayLike, y: ArrayLike) -> object:
-        """Fit the estimator."""
-
-
-class _ObservationModel(_LatentStructureModel, Protocol):
-    """Latent-structure model with public X transform reconstruction methods."""
-
-    def transform(self, X: ArrayLike) -> ArrayLike:
-        """Transform predictor observations to X scores."""
-
-    def inverse_transform(self, X: ArrayLike) -> ArrayLike:
-        """Reconstruct predictor observations from X scores."""
-
-
 __all__ = [
     "BiplotCoordinates",
-    "LatentStructure",
     "ObservationDiagnostics",
-    "PiPLSDisplayFactors",
-    "pipls_display_factors",
     "biplot_coordinates",
-    "latent_structure",
     "observation_diagnostics",
 ]
 
@@ -121,86 +92,22 @@ class BiplotCoordinates:
 
 
 @dataclass(frozen=True)
-class LatentStructure:
-    r"""Immutable copies of public fitted PLS-family quantities.
-
-    The coefficient orientation follows ``PLSRegression`` and
-    ``PiPLSRegression``. Arrays are defensive read-only copies; instances are
-    normally obtained from :func:`latent_structure`.
-
-    Attributes
-    ----------
-    x_scores : ndarray of shape (n_samples, n_components)
-        Fitted X-score matrix.
-    x_loadings : ndarray of shape (n_features, n_components)
-        X-loading matrix.
-    y_loadings : ndarray of shape (n_targets, n_components)
-        Y-loading matrix.
-    coefficients : ndarray of shape (n_targets, n_features)
-        Regression coefficients mapping predictors to responses.
-    """
-
-    x_scores: FloatArray
-    x_loadings: FloatArray
-    y_loadings: FloatArray
-    coefficients: FloatArray
-
-    def __post_init__(self) -> None:
-        """Store defensive read-only copies of fitted-model arrays."""
-
-        object.__setattr__(
-            self,
-            "x_scores",
-            _read_only_float_array(self.x_scores, name="x_scores", ndim=2),
-        )
-        object.__setattr__(
-            self,
-            "x_loadings",
-            _read_only_float_array(self.x_loadings, name="x_loadings", ndim=2),
-        )
-        object.__setattr__(
-            self,
-            "y_loadings",
-            _read_only_float_array(self.y_loadings, name="y_loadings", ndim=2),
-        )
-        object.__setattr__(
-            self,
-            "coefficients",
-            _read_only_float_array(self.coefficients, name="coefficients", ndim=2),
-        )
-
-    def __reduce__(self) -> tuple[type[LatentStructure], tuple[object, ...]]:
-        """Reconstruct so unpickled arrays remain read-only."""
-
-        return (
-            type(self),
-            (self.x_scores, self.x_loadings, self.y_loadings, self.coefficients),
-        )
-
-    @property
-    def n_components(self) -> int:
-        """Number of retained latent components."""
-
-        return int(self.x_scores.shape[1])
-
-
-@dataclass(frozen=True)
 class ObservationDiagnostics:
     r"""Immutable raw PLS-family observation diagnostics.
 
     ``score_distance`` is the squared Mahalanobis distance from the fitted
     training-score center, using the Moore--Penrose inverse of the fitted
     training-score covariance. ``x_reconstruction_residual`` is the row-wise
-    squared Euclidean residual after the public transform/inverse-transform round
-    trip. No theoretical warning limits are attached. Returned arrays are
-    defensive read-only copies.
+    squared Euclidean norm of the supplied reconstruction errors in their
+    chosen predictor coordinates. No theoretical warning limits are attached.
+    Returned arrays are defensive read-only copies.
 
     Attributes
     ----------
     score_distance : ndarray of shape (n_samples,)
         Raw squared score distances for the supplied observations.
     x_reconstruction_residual : ndarray of shape (n_samples,)
-        Raw squared X-reconstruction residuals.
+        Squared X-reconstruction residuals in the supplied coordinates.
     """
 
     score_distance: FloatArray
@@ -228,91 +135,9 @@ class ObservationDiagnostics:
         return type(self), (self.score_distance, self.x_reconstruction_residual)
 
 
-@dataclass(frozen=True)
-class PiPLSDisplayFactors:
-    r"""Immutable display-oriented copy of a Π-PLS factorization.
-
-    The predictor and response direction columns use one chosen deterministic
-    display sign per paired latent mode. Applying the same sign to both sides
-    preserves the centered/scaled regression map
-    $\mathbf{P}\mathbf{D}\mathbf{Q}^{\mathsf T}$. The factor arrays are
-    stored as defensive read-only copies. Weighted response directions are derived
-    from the stored response directions and dilation.
-
-    Attributes
-    ----------
-    predictor_directions : ndarray of shape (n_features, n_components)
-        Display-signed copy of $\mathbf{P}$.
-    dilation : ndarray of shape (n_components,)
-        Diagonal values of $\mathbf{D}$.
-    response_directions : ndarray of shape (n_targets, n_components)
-        Display-signed copy of $\mathbf{Q}$.
-    weighted_response_directions : ndarray of shape (n_targets, n_components)
-        Derived read-only columns $D_k Q_{:k}$, equal to the corresponding
-        columns of $\mathbf{Q}\mathbf{D}$ and to
-        ``response_directions * dilation``.
-    """
-
-    predictor_directions: FloatArray
-    dilation: FloatArray
-    response_directions: FloatArray
-
-    def __post_init__(self) -> None:
-        """Store defensive read-only copies of display factors."""
-
-        object.__setattr__(
-            self,
-            "predictor_directions",
-            _read_only_float_array(
-                self.predictor_directions, name="predictor_directions", ndim=2
-            ),
-        )
-        object.__setattr__(
-            self,
-            "dilation",
-            _read_only_float_array(self.dilation, name="dilation"),
-        )
-        object.__setattr__(
-            self,
-            "response_directions",
-            _read_only_float_array(
-                self.response_directions, name="response_directions", ndim=2
-            ),
-        )
-
-    def __reduce__(self) -> tuple[type[PiPLSDisplayFactors], tuple[object, ...]]:
-        """Reconstruct so unpickled arrays remain read-only."""
-
-        return (
-            type(self),
-            (
-                self.predictor_directions,
-                self.dilation,
-                self.response_directions,
-            ),
-        )
-
-    @property
-    def weighted_response_directions(self) -> FloatArray:
-        r"""Derived read-only columns $D_k Q_{:k}$ of $\mathbf{Q}\mathbf{D}$."""
-
-        weighted = _finite_product(
-            self.response_directions,
-            self.dilation[None, :],
-            name="weighted_response_directions",
-        )
-        weighted.setflags(write=False)
-        return weighted
-
-    @property
-    def n_components(self) -> int:
-        """Number of retained Π-PLS paired latent modes."""
-
-        return int(self.dilation.shape[0])
-
-
 def biplot_coordinates(
-    structure: LatentStructure,
+    x_scores: ArrayLike,
+    x_loadings: ArrayLike,
     *,
     components: Sequence[int] = (0, 1),
 ) -> BiplotCoordinates:
@@ -337,8 +162,10 @@ def biplot_coordinates(
 
     Parameters
     ----------
-    structure : LatentStructure
-        Extracted fitted PLS-family quantities.
+    x_scores : array-like of shape (n_samples, n_components)
+        X-score matrix, for example ``model.x_scores_``.
+    x_loadings : array-like of shape (n_features, n_components)
+        Matching X-reconstruction loadings, for example ``model.x_loadings_``.
     components : sequence of int, default=(0, 1)
         Exactly two distinct zero-based component indices.
 
@@ -348,11 +175,13 @@ def biplot_coordinates(
         Read-only balanced sample and predictor coordinates.
     """
 
-    if not isinstance(structure, LatentStructure):
-        raise TypeError("structure must be a LatentStructure instance.")
-    indices = _two_component_indices(components, size=structure.n_components)
-    selected_scores = structure.x_scores[:, indices]
-    selected_loadings = structure.x_loadings[:, indices]
+    scores = _finite_matrix(x_scores, name="x_scores")
+    loadings = _finite_matrix(x_loadings, name="x_loadings")
+    if scores.shape[1] != loadings.shape[1]:
+        raise ValueError("x_scores and x_loadings must contain the same number of components.")
+    indices = _two_component_indices(components, size=scores.shape[1])
+    selected_scores = scores[:, indices]
+    selected_loadings = loadings[:, indices]
     scaling_factors = _safe_biplot_scaling_factors(
         selected_scores,
         selected_loadings,
@@ -376,80 +205,30 @@ def biplot_coordinates(
     )
 
 
-def latent_structure(model: object) -> LatentStructure:
-    r"""Return defensive copies of public fitted PLS-family arrays.
-
-    Compatible fitted models expose ``x_scores_``, ``x_loadings_``,
-    ``y_loadings_`` and ``coef_`` in standard PLS-family orientations.
-
-    Parameters
-    ----------
-    model : object
-        Fitted PLS-family estimator, such as :class:`pipls.PiPLSRegression` or
-        scikit-learn ``PLSRegression``.
-
-    Returns
-    -------
-    LatentStructure
-        Read-only scores, loadings, and coefficients.
-    """
-
-    fitted = cast(
-        _LatentStructureModel,
-        _require_fitted_model(
-            model,
-            attributes=("x_scores_", "x_loadings_", "y_loadings_", "coef_"),
-        ),
-    )
-
-    x_scores = _finite_matrix(fitted.x_scores_, name="model.x_scores_")
-    x_loadings = _finite_matrix(fitted.x_loadings_, name="model.x_loadings_")
-    y_loadings = _finite_matrix(fitted.y_loadings_, name="model.y_loadings_")
-    coefficients = _finite_matrix(fitted.coef_, name="model.coef_")
-
-    n_components = x_scores.shape[1]
-    if n_components == 0:
-        raise ValueError("model must contain at least one retained component.")
-    if x_loadings.shape[1] != n_components:
-        raise ValueError(
-            "model.x_scores_ and model.x_loadings_ must contain the same number of components."
-        )
-    if y_loadings.shape[1] != n_components:
-        raise ValueError(
-            "model.x_scores_ and model.y_loadings_ must contain the same number of components."
-        )
-
-    expected_coefficients = (y_loadings.shape[0], x_loadings.shape[0])
-    if coefficients.shape != expected_coefficients:
-        raise ValueError(
-            "model.coef_ must have shape (n_targets, n_features): "
-            f"expected {expected_coefficients}, got {coefficients.shape}."
-        )
-
-    return LatentStructure(
-        x_scores=x_scores,
-        x_loadings=x_loadings,
-        y_loadings=y_loadings,
-        coefficients=coefficients,
-    )
-
-
 def observation_diagnostics(
-    model: object,
-    X: ArrayLike,
+    x_scores: ArrayLike,
+    x_residuals: ArrayLike,
+    *,
+    training_scores: ArrayLike,
 ) -> ObservationDiagnostics:
     r"""Return raw score-distance and X-reconstruction diagnostics.
 
-    Score distances use the training-score center and covariance pseudoinverse
-    (:func:`numpy.linalg.pinv`). No theoretical warning limits are calculated.
+    Score distances use the training-score center and sample covariance
+    pseudoinverse (:func:`numpy.linalg.pinv`). Reconstruction residuals are
+    squared row norms in the supplied predictor coordinates. No theoretical
+    warning limits are calculated.
 
     Parameters
     ----------
-    model : object
-        Fitted PLS-family estimator exposing public X scores, X loadings,
-        ``transform()``, and ``inverse_transform()``.
-    X : array-like of shape (n_samples, n_features)
-        Predictor observations on the fitted model's input scale.
+    x_scores : array-like of shape (n_samples, n_components)
+        Scores of the assessed observations, in the training score basis.
+    x_residuals : array-like of shape (n_samples, n_features)
+        Predictor reconstruction errors for the same observations, preferably
+        in the fitted model's centered and optionally scaled coordinates.
+    training_scores : array-like of shape (n_train, n_components)
+        Training-score reference, with at least two observations.
+        For calibration assessment, supply the training scores as both score
+        arguments.
 
     Returns
     -------
@@ -457,29 +236,23 @@ def observation_diagnostics(
         Read-only raw score distances and squared X-reconstruction residuals.
     """
 
-    fitted = cast(
-        _ObservationModel,
-        _require_fitted_model(
-            model,
-            attributes=("x_scores_", "x_loadings_"),
-            methods=("transform", "inverse_transform"),
-        ),
-    )
-
-    training_scores = _finite_matrix(fitted.x_scores_, name="model.x_scores_")
-    x_loadings = _finite_matrix(fitted.x_loadings_, name="model.x_loadings_")
-    X_values = _finite_matrix(X, name="X")
-    if training_scores.shape[0] < 2:
-        raise ValueError("model.x_scores_ must contain at least two training observations.")
-    if X_values.shape[1] != x_loadings.shape[0]:
+    scores = _finite_matrix(x_scores, name="x_scores")
+    residuals = _finite_matrix(x_residuals, name="x_residuals")
+    reference_scores = _finite_matrix(training_scores, name="training_scores")
+    if reference_scores.shape[0] < 2:
+        raise ValueError("training_scores must contain at least two training observations.")
+    if scores.shape[1] != reference_scores.shape[1]:
         raise ValueError(
-            "X must contain the fitted number of predictor columns: "
-            f"expected {x_loadings.shape[0]}, got {X_values.shape[1]}."
+            "x_scores and training_scores must contain the same number of components."
+        )
+    if scores.shape[0] != residuals.shape[0]:
+        raise ValueError(
+            "x_scores and x_residuals must contain the same number of observations."
         )
 
-    score_center = _safe_column_mean(training_scores, name="training-score center")
+    score_center = _safe_column_mean(reference_scores, name="training-score center")
     centered_training_scores = _finite_difference(
-        training_scores,
+        reference_scores,
         score_center[None, :],
         name="centered training scores",
     )
@@ -490,23 +263,16 @@ def observation_diagnostics(
         scaled_training_scores = centered_training_scores / covariance_scale
     score_covariance = (
         scaled_training_scores.T @ scaled_training_scores
-    ) / (training_scores.shape[0] - 1)
+    ) / (reference_scores.shape[0] - 1)
     inverse_covariance = _finite_derived_array(
         np.linalg.pinv(score_covariance),
         name="training-score covariance pseudoinverse",
     )
 
-    transformed = _finite_matrix(fitted.transform(X), name="model.transform(X)")
-    if transformed.shape != (X_values.shape[0], training_scores.shape[1]):
-        raise ValueError(
-            "model.transform(X) must have shape (n_samples, n_components): "
-            f"expected {(X_values.shape[0], training_scores.shape[1])}, "
-            f"got {transformed.shape}."
-        )
     centered_scores = _finite_difference(
-        transformed,
+        scores,
         score_center[None, :],
-        name="centered transformed scores",
+        name="centered assessed scores",
     )
     scaled_scores = (
         centered_scores if covariance_scale == 0.0 else centered_scores / covariance_scale
@@ -520,17 +286,8 @@ def observation_diagnostics(
         )
     score_distance = _finite_derived_array(score_distance, name="score_distance")
     score_distance = np.maximum(score_distance, 0.0)
-    reconstructed = _finite_matrix(
-        fitted.inverse_transform(transformed),
-        name="model.inverse_transform(model.transform(X))",
-    )
-    reconstruction_error = _finite_difference(
-        X_values,
-        reconstructed,
-        name="X reconstruction error",
-    )
     x_reconstruction_residual = _safe_squared_row_norms(
-        reconstruction_error,
+        residuals,
         name="x_reconstruction_residual",
     )
 
@@ -538,114 +295,6 @@ def observation_diagnostics(
         score_distance=score_distance,
         x_reconstruction_residual=x_reconstruction_residual,
     )
-
-
-def _predictor_display_signs(predictor_directions: FloatArray) -> NDArray[np.int8]:
-    """Return predictor-anchored component signs without modifying the input."""
-
-    n_components = predictor_directions.shape[1]
-    component_signs = np.ones(n_components, dtype=np.int8)
-    pivots = np.argmax(np.abs(predictor_directions), axis=0)
-    components = np.arange(n_components)
-    component_signs[predictor_directions[pivots, components] < 0.0] = -1
-    return component_signs
-
-
-def pipls_display_factors(
-    decomposition: PiPLSDecomposition,
-    *,
-    response_index: int | None = None,
-    response_sign: Literal["positive", "negative"] = "positive",
-) -> PiPLSDisplayFactors:
-    r"""Return copied Π-PLS factors with deterministic display signs.
-
-    Orient each component by its first largest-magnitude predictor entry
-    (nonnegative), or by the requested response entry and sign. A zero response
-    entry falls back to the predictor convention. Paired sign changes preserve
-    $\mathbf{P}\mathbf{D}\mathbf{Q}^{\mathsf T}$.
-
-    Parameters
-    ----------
-    decomposition : pipls.decomposition.PiPLSDecomposition
-        Public fitted Π-PLS decomposition.
-    response_index : int or None, default=None
-        Zero-based response row used to orient every component. ``None`` uses the
-        default predictor-based convention.
-    response_sign : {"positive", "negative"}, default="positive"
-        Requested sign for the selected response row. ``"positive"`` means
-        nonnegative and ``"negative"`` means nonpositive. A negative response
-        sign requires ``response_index``.
-
-    Returns
-    -------
-    PiPLSDisplayFactors
-        Read-only display factors.
-    """
-
-    if not isinstance(decomposition, PiPLSDecomposition):
-        raise TypeError("decomposition must be a PiPLSDecomposition.")
-    if response_sign not in ("positive", "negative"):
-        raise ValueError("response_sign must be 'positive' or 'negative'.")
-    if response_index is None and response_sign == "negative":
-        raise ValueError("response_sign='negative' requires response_index.")
-    if response_index is not None and (
-        isinstance(response_index, (bool, np.bool_))
-        or not isinstance(response_index, (int, np.integer))
-    ):
-        raise TypeError("response_index must be an integer or None.")
-
-    predictor_directions = decomposition.predictor_directions.copy()
-    response_directions = decomposition.response_directions.copy()
-    dilation = decomposition.dilation.copy()
-
-    component_signs = _predictor_display_signs(predictor_directions)
-    if response_index is not None:
-        resolved_response_index = int(response_index)
-        n_targets = response_directions.shape[0]
-        if not 0 <= resolved_response_index < n_targets:
-            raise ValueError(
-                "response_index must be between 0 and "
-                f"{n_targets - 1}; got {resolved_response_index}."
-            )
-        response_anchor = response_directions[resolved_response_index]
-        nonzero = response_anchor != 0.0
-        desired_sign = 1.0 if response_sign == "positive" else -1.0
-        component_signs[nonzero] = np.where(
-            response_anchor[nonzero] * desired_sign < 0.0,
-            -1,
-            1,
-        )
-
-    predictor_directions *= component_signs[None, :]
-    response_directions *= component_signs[None, :]
-    _finite_product(
-        response_directions,
-        dilation[None, :],
-        name="weighted_response_directions",
-    )
-    return PiPLSDisplayFactors(
-        predictor_directions=predictor_directions,
-        dilation=dilation,
-        response_directions=response_directions,
-    )
-
-
-def _require_fitted_model(
-    model: object,
-    *,
-    attributes: Sequence[str],
-    methods: Sequence[str] = (),
-) -> object:
-    """Validate the structural contract and return the fitted model."""
-
-    if not callable(getattr(model, "fit", None)):
-        raise TypeError("model must be a PLS-family estimator with a callable fit method.")
-    missing_methods = [name for name in methods if not callable(getattr(model, name, None))]
-    if missing_methods:
-        joined = ", ".join(f"{name}()" for name in missing_methods)
-        raise TypeError(f"model must expose callable {joined} methods.")
-    check_is_fitted(cast(Any, model), attributes=list(attributes))
-    return model
 
 
 def _finite_matrix(values: ArrayLike, *, name: str) -> FloatArray:
