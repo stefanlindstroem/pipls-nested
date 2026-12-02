@@ -115,14 +115,11 @@ def _search_with_component_path(path: ComponentPath) -> PiPLSSearchCV:
     return search
 
 
-def test_rank_search_exhaustive_path_covers_the_full_hard_feasible_domain() -> None:
+def test_default_search_covers_the_full_hard_feasible_domain() -> None:
     X, Y = _data()
-    search = PiPLSSearchCV(
-        cv=3,
-        n_jobs=1,
-        rank_selection=RankSearch(),
-    ).fit(X, Y)
+    search = PiPLSSearchCV(cv=3, n_jobs=1).fit(X, Y)
 
+    assert isinstance(search.rank_selection_, RankSearch)
     assert search.max_predictor_rank_ == 8
     assert search.search_is_exhaustive_
     assert search.cv_results_["n_components"].size == 21
@@ -175,11 +172,11 @@ def test_full_domain_reference_optimum_can_lie_above_epv_rank() -> None:
     assert evidence.reference_predictor_rank > int(np.ceil(X.shape[0] / 5.0))
 
 
-def test_default_epv_uses_training_sizes_and_component_rank_floor() -> None:
+def test_explicit_epv_uses_training_sizes_and_component_rank_floor() -> None:
     X, _ = _data()
     rng = np.random.default_rng(20260818)
     Y = X @ rng.normal(size=(X.shape[1], 6))
-    search = PiPLSSearchCV(cv=3, n_jobs=1).fit(X, Y)
+    search = PiPLSSearchCV(rank_selection=EPVRank(), cv=3, n_jobs=1).fit(X, Y)
 
     assert search.max_predictor_rank_ == X.shape[1]
     np.testing.assert_array_equal(search.component_path_.n_components, np.arange(1, 7))

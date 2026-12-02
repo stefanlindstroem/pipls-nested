@@ -262,11 +262,11 @@ r_{\Pi,\mathrm{max}}
 
 Otherwise $r_{\Pi,\mathrm{max}}=r_{\Pi,\mathrm{hard}}$.
 
-The default `EPVRank` policy resolves predictor rank independently in each fitting partition,
+The optional `EPVRank` policy resolves predictor rank independently in each fitting partition,
 using the sample count and verified numerical rank of that partition, with an optional user cap.
 See the [rank formula](../path_selection.md#epv-policy). For data-dependent local policies,
 $r_\Pi^{(j)}(h)=\max(h,r_{\Pi,0}^{(j)})$, where $r_{\Pi,0}^{(j)}$ is the valid local
 policy result. The component ceiling is $\min(q,r_{\Pi,\mathrm{hard}})$; the local
 heuristic cap constrains only the baseline.
-`RankSearch` instead evaluates candidates over the admissible integer-rank domain, and
+The default `RankSearch()` exhaustively evaluates the admissible integer-rank domain, and
 `FixedRank` prescribes a single integer rank. EPV does not cap integer-rank optimization.

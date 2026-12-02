@@ -11,7 +11,14 @@ from sklearn.pipeline import make_pipeline
 from sklearn.preprocessing import StandardScaler
 
 from pipls import PiPLSRegression, PiPLSSearchCV, PredictorRankSupportWarning
-from pipls.selection import EPVRank, FixedComponents, FixedRank, LocalRankPolicy, PredictorInfo
+from pipls.selection import (
+    EPVRank,
+    FixedComponents,
+    FixedRank,
+    PredictorInfo,
+    RankPolicy,
+    RankSearch,
+)
 
 
 def _data() -> tuple[np.ndarray, np.ndarray]:
@@ -40,9 +47,9 @@ def test_rules_match_explicit_fixed_rank(response_subspace: str) -> None:
         assert search.rank_selection is rule
 
 
-def test_default_and_clone_resolve_training_local_rank() -> None:
+def test_epv_and_clone_resolve_training_local_rank() -> None:
     X, Y = _data()
-    assert PiPLSSearchCV().fit(X, Y).best_estimator_.predictor_rank_ == 5
+    assert PiPLSSearchCV(rank_selection=EPVRank()).fit(X, Y).best_estimator_.predictor_rank_ == 5
     search = PiPLSSearchCV(rank_selection=EPVRank(5), component_selection=FixedComponents(3))
     model = search.fit(X, Y).best_estimator_
     assert model.predictor_rank_ == 10
@@ -124,8 +131,8 @@ def test_callable_local_policies_and_defensive_spectral_information():
         np.testing.assert_array_equal(record.singular_values, [3.0, 2.0, 0.0])
         with pytest.raises(ValueError, match="read-only"):
             record.singular_values[0] = 0.0
-        fixed: LocalRankPolicy = FixedRank(3)
-        epv: LocalRankPolicy = EPVRank(2)
+        fixed: RankPolicy = FixedRank(3)
+        epv: RankPolicy = EPVRank(2)
         assert fixed(record) == 3  # The fixed policy does not clip its rank.
         assert epv(record) == 2
         assert EPVRank(2, 1)(record) == 1
@@ -161,10 +168,10 @@ def test_search_owns_rank_rule_without_mutating_template() -> None:
     X, Y = _data()
     model = PiPLSRegression(n_components=1, predictor_rank=2)
     default = PiPLSSearchCV(estimator=model).fit(X, Y)
-    assert default.component_path_.rank_policy_description == (
-        "EPVRank(samples_per_rank=10.0, max_rank=None)"
-    )
-    assert default.best_estimator_.predictor_rank_ == 5
+    assert default.component_path_.predictor_rank_policy == "cv"
+    assert default.component_path_.rank_policy_description is None
+    assert default.best_estimator_.predictor_rank_ == default.selection_.predictor_rank
+    assert default.max_predictor_rank_ == X.shape[1]
     overridden = PiPLSSearchCV(estimator=model, rank_selection=FixedRank(3)).fit(X, Y)
     assert overridden.component_path_.predictor_rank_policy == "fixed"
     assert overridden.fit_selected(X, Y).predictor_rank_ == 3
@@ -191,7 +198,7 @@ def test_epv_uses_transformed_feature_count_and_algebraic_cap() -> None:
 
     X, Y = _data()
     pipe = make_pipeline(PCA(n_components=2), PiPLSRegression(n_components=1, predictor_rank=1))
-    search = PiPLSSearchCV(estimator=pipe).fit(X, Y)
+    search = PiPLSSearchCV(estimator=pipe, rank_selection=EPVRank()).fit(X, Y)
     assert search.best_estimator_[-1].predictor_rank_ == 2
     info = PredictorInfo(3, 14, np.array([4., 2., 1e-16]), 2)
     assert EPVRank(1.1)(info) == 2
@@ -323,3 +330,153 @@ def test_custom_rank_policy_rejects_invalid_results():
         search.fit(X, Y)
     search.set_params(rank_selection=lambda info: np.int64(1), refit=True).fit(X, Y)
     assert search.best_params_["predictor_rank"] == 3
+
+
+@pytest.mark.filterwarnings("ignore::pipls.exceptions.PredictorRankSupportWarning")
+def test_fixed_epv_uses_shape_only_and_retains_rank_in_nested_cv(monkeypatch):
+    from pipls.metrics import neg_response_standardized_mse
+    from pipls.validation import OOFReport
+
+    X, Y = _data()
+    search = PiPLSSearchCV(rank_selection=EPVRank(5), cv=3)
+
+    def no_svd(*args, **kwargs):
+        pytest.fail("Fixed EPV must not compute a predictor SVD.")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(np.linalg, "svd", no_svd)
+        fixed = search.with_fixed_rank(X)
+        # Even a rank-deficient reference gives the same nominal rank.
+        assert search.with_fixed_rank(np.zeros_like(X)).rank_selection.rank == 10
+        capped = PiPLSSearchCV(rank_selection=EPVRank(5, 2)).with_fixed_rank(X)
+        assert capped.rank_selection.rank == 2
+        assert search.with_fixed_rank(X[:2]).rank_selection.rank == 1
+    assert fixed is not search
+    assert isinstance(search.rank_selection, EPVRank)
+    assert isinstance(fixed.rank_selection, FixedRank)
+    assert fixed.rank_selection.rank == 10
+    assert not hasattr(fixed, "selection_")
+    cv_options = dict(
+        cv=3, scoring=neg_response_standardized_mse, return_estimator=True,
+        return_indices=True, error_score="raise",
+    )
+    results = cross_validate(fixed, X, Y, **cv_options)
+    reference = cross_validate(
+        PiPLSSearchCV(rank_selection=FixedRank(10), cv=3), X, Y, **cv_options,
+    )
+    report = OOFReport.from_cv_results(results, X, Y)
+    reference_report = OOFReport.from_cv_results(reference, X, Y)
+    assert report.validation_kind == "nested"
+    np.testing.assert_allclose(report.fold_mse, -results["test_score"])
+    np.testing.assert_allclose(report.fold_mse, reference_report.fold_mse)
+    np.testing.assert_allclose(report.oof_predictions, reference_report.oof_predictions)
+    for fold, fitted in zip(report.fold_results, results["estimator"], strict=True):
+        assert fold.predictor_rank == 10
+        assert fold.rank_policy_description is None
+        assert fitted.selection_.predictor_rank_policy == "fixed"
+        assert fitted.selection_.split_predictor_ranks == (10, 10, 10)
+        assert fitted.best_estimator_.predictor_rank_ == 10
+    assert not hasattr(fixed, "selection_")
+    assert not hasattr(search, "selection_")
+    assert fixed.fit(X, Y) is fixed
+    assert fixed.best_estimator_.predictor_rank_ == 10
+    with pytest.raises(ValueError, match="rank_selection"):
+        fixed.fit(X[:, :3], Y)
+    assert not hasattr(fixed, "selection_")
+    with pytest.raises(ValueError, match="component_selection"):
+        capped.set_params(component_selection=FixedComponents(3)).fit(X, Y)
+    # The reference dimensions alone cannot certify numerical feasibility.
+    X_dependent = np.tile(X[:, :1], (1, X.shape[1]))
+    with pytest.raises(ValueError, match="rank_selection"):
+        search.with_fixed_rank(X_dependent).fit(X_dependent, Y)
+
+
+def test_fixed_rank_respects_internal_scaling_and_preserves_configuration():
+    X, Y = _data()
+    X[:, 0] *= 100
+    policy = VarianceRank(0.9)
+    search = PiPLSSearchCV(
+        estimator=PiPLSRegression(n_components=1, predictor_rank=1, scale_x=False, copy=False),
+        rank_selection=policy, component_selection=FixedComponents(1), cv=3, refit=False,
+    ).fit(X, Y)
+    original_selection = search.selection_
+    X_original = X.copy()
+    unscaled = search.with_fixed_rank(X)
+    scaled = clone(search).set_params(estimator__scale_x=True).with_fixed_rank(X)
+    for fixed, expected_X in (
+        (unscaled, X - X.mean(axis=0)),
+        (scaled, StandardScaler().fit_transform(X)),
+    ):
+        spectrum = np.linalg.svd(expected_X, compute_uv=False)
+        expected = np.searchsorted(np.cumsum(spectrum**2), 0.9 * np.sum(spectrum**2)) + 1
+        assert fixed.rank_selection.rank == expected
+        assert fixed.cv == 3 and not fixed.refit
+        assert fixed.component_selection.n_components == 1
+        assert fixed.estimator is not search.estimator
+        assert not hasattr(fixed, "selection_")
+        assert clone(fixed).rank_selection.rank == expected
+        assert pickle.loads(pickle.dumps(fixed)).rank_selection.rank == expected
+    assert unscaled.rank_selection.rank == 1 < scaled.rank_selection.rank
+    assert search.selection_ == original_selection
+    assert search.rank_selection is policy
+    np.testing.assert_array_equal(X, X_original)
+
+
+def test_fixed_rank_uses_configured_supervised_pipeline(monkeypatch):
+    from sklearn.feature_selection import SelectKBest, f_regression
+
+    X, Y = _data()
+    y = Y[:, 0].copy()
+    X_original, y_original = X.copy(), y.copy()
+    template = make_pipeline(
+        StandardScaler(copy=False), SelectKBest(f_regression, k=3),
+        PiPLSRegression(n_components=1, predictor_rank=1, scale_x=False),
+    )
+    search = PiPLSSearchCV(estimator=template, rank_selection=EPVRank(5))
+
+    def no_svd(*args, **kwargs):
+        pytest.fail("EPV must not compute an additional SVD after preprocessing.")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(np.linalg, "svd", no_svd)
+        fixed = search.with_fixed_rank(X, y)
+    assert fixed.rank_selection.rank == 3
+    assert not hasattr(fixed.estimator[0], "mean_")
+    assert not hasattr(template[0], "mean_")
+    policy = VarianceRank(0.7)
+    spectral = clone(search).set_params(rank_selection=policy).with_fixed_rank(X, y)
+    transformed = clone(template[:-1]).fit_transform(X.copy(), y)
+    spectrum = np.linalg.svd(transformed - transformed.mean(axis=0), compute_uv=False)
+    expected = np.searchsorted(np.cumsum(spectrum**2), 0.7 * np.sum(spectrum**2)) + 1
+    assert spectral.rank_selection.rank == expected
+    # Unsupervised preprocessing also works without supplying responses.
+    unsupervised = make_pipeline(
+        StandardScaler(copy=False),
+        PiPLSRegression(n_components=1, predictor_rank=1, scale_x=False),
+    )
+    fixed_unsupervised = clone(search).set_params(
+        estimator=unsupervised, rank_selection=policy,
+    ).with_fixed_rank(X)
+    spectrum = np.linalg.svd(StandardScaler().fit_transform(X), compute_uv=False)
+    expected = np.searchsorted(np.cumsum(spectrum**2), 0.7 * np.sum(spectrum**2)) + 1
+    assert fixed_unsupervised.rank_selection.rank == expected
+    np.testing.assert_array_equal(X, X_original)
+    np.testing.assert_array_equal(y, y_original)
+
+
+def test_with_fixed_rank_validates_policy_and_dimensions():
+    X, _ = _data()
+    for rule in (None, RankSearch()):
+        with pytest.raises(ValueError, match="with_fixed_rank requires"):
+            PiPLSSearchCV(rank_selection=rule).with_fixed_rank(X)
+    fixed = PiPLSSearchCV(rank_selection=FixedRank(3))
+    assert fixed.with_fixed_rank(X).rank_selection.rank == 3
+    for value in (0, True, 1.0, 100):
+        search = PiPLSSearchCV(rank_selection=lambda info, value=value: value)
+        with pytest.raises(ValueError, match="rank_selection result in fixed rank resolution"):
+            search.with_fixed_rank(X)
+    for invalid in (X[0], X[:1], X[:, :0]):
+        with pytest.raises(ValueError, match="two-dimensional predictor matrix"):
+            PiPLSSearchCV(rank_selection=EPVRank()).with_fixed_rank(invalid)
+    with pytest.raises(ValueError, match="numerically feasible"):
+        PiPLSSearchCV(rank_selection=lambda info: 1).with_fixed_rank(np.zeros_like(X))

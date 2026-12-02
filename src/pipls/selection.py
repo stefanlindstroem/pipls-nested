@@ -22,7 +22,7 @@ from ._result_validation import _read_only_float_array
 
 __all__ = [
     "PredictorInfo",
-    "LocalRankPolicy",
+    "RankPolicy",
     "FixedRank",
     "EPVRank",
     "RankSearch",
@@ -130,19 +130,20 @@ class PredictorInfo:
         )
 
 
-class LocalRankPolicy(Protocol):
-    """Resolve a positive integer rank from one training predictor spectrum.
+class RankPolicy(Protocol):
+    """Resolve a positive integer rank from prepared predictor information.
 
     Policies are deterministic, independently cloneable configurations. They must
     not mutate their configuration or input during evaluation. The result must
-    not exceed the centered algebraic or verified numerical rank. The search raises
-    a valid data-dependent policy result to the component count when necessary.
+    not exceed the centered algebraic or verified numerical rank. Local application
+    raises a valid data-dependent policy result to the component count when necessary.
+    ``PiPLSSearchCV.with_fixed_rank`` resolves the policy once and prescribes the rank.
     """
 
     def __call__(self, info: PredictorInfo, /) -> int: ...
 
 
-def _describe_local_rank_policy(policy: LocalRankPolicy) -> str:
+def _describe_local_rank_policy(policy: RankPolicy) -> str:
     """Describe a local policy without retaining its executable configuration."""
     if type(policy) is EPVRank:
         cap = None if policy.max_rank is None else int(policy.max_rank)
@@ -165,10 +166,13 @@ class FixedRank(BaseEstimator):  # type: ignore[misc]
 
 
 class EPVRank(BaseEstimator):  # type: ignore[misc]
-    """Configure fit-local EPV rank resolution, with an optional integer cap.
+    """Configure EPV rank resolution, with an optional integer cap.
 
-    The cap applies to the heuristic rank; search raises that rank to the
-    component count when necessary.
+    Pass this policy explicitly to ``PiPLSSearchCV`` to use EPV. For local
+    resolution, the cap applies to the heuristic baseline, which search raises
+    to the component count when necessary. ``PiPLSSearchCV.with_fixed_rank``
+    instead prescribes the nominal dimensional rank without numerical clipping
+    or component-count adjustment.
     """
 
     def __init__(
@@ -211,8 +215,9 @@ class RankSearch(BaseEstimator):  # type: ignore[misc]
     """Configure integer predictor-rank search and score-based rank tolerances.
 
     ``candidates`` is "all" or a sequence of distinct positive integers.
-    ``relative_tolerance=None`` uses the numerical-only default; positive
-    infinity for ``absolute_tolerance`` disables the absolute cap.
+    Exhaustive coverage is the default; ``PiPLSSearchCV`` uses this policy when
+    ``rank_selection=None``. ``relative_tolerance=None`` uses the numerical-only
+    default; positive infinity for ``absolute_tolerance`` disables the absolute cap.
     """
 
     def __init__(

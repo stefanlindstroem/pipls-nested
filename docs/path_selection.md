@@ -6,9 +6,10 @@ component path for model selection. The two dimensions are the paired-mode count
 `predictor_rank_` after fitting). See [Problem setting and structural
 dimensions](theory.md#problem-setting-and-two-rank-controls) for their mathematical roles.
 
-Choose a predictor-rank policy, examine the component path, select the component count,
-and fit the selected model. Predictor rank can be selected by CV for each $h$, prescribed
-as an integer, or resolved by a training-partition-local policy. For constructor signatures
+By default, the search evaluates every feasible pair of structural dimensions and selects the
+predictor rank by CV for each $h$. Examine the component path, select the component count,
+and fit the selected model. Alternative rank policies prescribe an integer rank or resolve a rank
+from each training partition. For constructor signatures
 and fitted attributes, see [`PiPLSSearchCV`](api/path.md).
 
 ## Search domain { #search-bounds }
@@ -68,7 +69,7 @@ rank domain, the admissible integer pairs are
 \end{equation}
 
 Increasing $h$ removes all predictor ranks below $h$ from the domain.
-`RankSearch()` uses every feasible integer $r_\Pi$ in this domain, and
+The default `RankSearch()` uses every feasible integer $r_\Pi$ in this domain, and
 `MinimumCVMSE()` or `BestScore()` uses every feasible integer $h$. Explicit component or predictor-rank
 values restrict this domain after the same feasibility checks. Explicit candidate sequences must
 contain distinct positive Python or NumPy integers, not booleans. Bounds are checked before
@@ -196,12 +197,13 @@ even when a different scorer is configured.
 
 ## EPV-based predictor-rank selection { #epv-policy }
 
-The EPV-inspired heuristic chooses a predictor rank according to the number of available
-training observations. The parameter `samples_per_rank` ($c$) sets the nominal
+To use the EPV-inspired heuristic instead of exhaustive rank search, explicitly set
+`rank_selection=EPVRank()` (import `EPVRank` from `pipls.selection`). The heuristic
+chooses a predictor rank according to the number of available training observations. The parameter `samples_per_rank` ($c$) sets the nominal
 observations-per-direction ratio for the baseline rank. For $n$ training observations,
 the nominal rank is $\lceil n/c\rceil$ (rounded upward to an integer).
 
-Increasing $c$ reduces or preserves the nominal rank. The software default is $c=10$
+Increasing $c$ reduces or preserves the nominal rank. `EPVRank()` uses $c=10$
 for all sample sizes. The parameter must be finite and greater than one. Search fitting emits
 `PredictorRankSupportWarning` for valid values below five. The
 [companion paper](citation.md#companion-paper) uses $c=5$ for $n\leq60$ and $c=10$ otherwise. The heuristic aims to retain a broad predictor subspace with adequate
@@ -273,14 +275,15 @@ Choose a rank policy according to how the retained predictor subspace should be 
 
 | Policy (`rank_selection`) | How predictor rank is determined |
 | --- | --- |
+| `RankSearch()` (default) | Select a rank by CV at each component count, evaluating all feasible integer ranks. |
 | `EPVRank(samples_per_rank=5)` | Use the training sample count and feasible rank limits. |
 | `FixedRank(9)` | Prescribe the same rank for every fitting partition. |
-| `RankSearch()` | Select a rank by CV at each component count, using all feasible integer ranks. |
-| User-defined callable | Resolve a baseline rank from the training predictor information. |
+| User-defined callable (`RankPolicy`) | Resolve a baseline rank from the training predictor information. |
 
-`EPVRank()` is the default. A prescribed rank is useful when prior knowledge supports a
-particular predictor-subspace dimension. `RankSearch` selects the rank using CV evidence
-without requiring the user to prescribe a rank or sample-size heuristic. To investigate
+The default `RankSearch()` selects the rank using CV evidence without requiring the user
+to prescribe a rank or sample-size heuristic. EPV reduces the number of candidate fits
+and is an explicit alternative. A prescribed rank is useful when prior knowledge supports a
+particular predictor-subspace dimension. To investigate
 sensitivity to predictor rank after an EPV search, run a separate `RankSearch` at the
 component count of interest and inspect its `predictor_rank_profile(h)`. To restrict the
 candidate set, use, for example, `RankSearch(candidates=[4, 6, 8, 10])`. A singleton candidate set
@@ -292,13 +295,90 @@ The component policy is chosen separately. `MinimumCVMSE()` is the default;
 `FixedComponents(3)` prescribes the count. Both structural dimensions are configured on
 the search, independently of the terminal regression template.
 
-### User-defined local rank policies { #custom-local-rank-policies }
+### Fixing a predictor-rank policy { #fixing-a-predictor-rank-policy }
+
+Use `with_fixed_rank(X)` to resolve a rank policy once before cross-validation. For
+example, the companion paper determines the EPV rank from the dimensions of the complete
+development dataset, using five observations per retained direction for up to 60
+observations and ten for larger datasets:
+
+```python
+from pipls import PiPLSSearchCV
+from pipls.selection import EPVRank
+
+c = 5 if X.shape[0] <= 60 else 10
+search = PiPLSSearchCV(
+    rank_selection=EPVRank(samples_per_rank=c),
+).with_fixed_rank(X)
+```
+
+The method returns a new, unfitted search configured with `FixedRank`. All other search
+parameters are preserved. All parameters must support cloning: use a CV splitter or a list
+of explicit splits rather than a generator. For Pulp, the prescribed rank is ten. To select
+the component count and fit the final regression on the development data, use:
+
+```python
+search.fit(X, Y)
+model = search.best_estimator_
+```
+
+`fit()` modifies the search and returns that same object; `with_fixed_rank()` returns a
+new configuration. The two calls can also be chained. For [nested CV with a prescribed
+rank](oof_diagnostics.md#nested-cv-with-a-prescribed-rank), pass the search itself to
+`cross_validate()`. Every inner and outer fit retains the prescribed rank while estimating
+its own predictor subspace. The rank bounds the component domain, and numerical
+infeasibility in any fitting partition raises an error.
+
+For direct regression, fixed EPV uses only the supplied matrix shape (including the
+centered algebraic bound and optional `max_rank` cap). It needs no SVD and does not use
+measured predictor or response values. For a standard scikit-learn pipeline, the method
+fits a fresh copy of the preprocessing steps to obtain the transformed predictor matrix.
+Pass `y` as well if a transformation requires responses. EPV then uses the transformed
+shape; a pipeline whose output dimensions depend on measured values can make the rank
+itself data-dependent. Pipeline transformations may themselves perform decompositions.
+The terminal regression is not fitted, and preprocessing is fitted anew during subsequent CV.
+
+When fixing a spectral policy, the method uses the configured pipeline and terminal
+`scale_x` setting automatically. A spectral rank determined on the complete development
+dataset makes subsequent CV conditional on that data-dependent choice. Local application
+instead repeats rank determination within each training partition. Keep independent test
+data outside either procedure. Record the reference dataset and rank policy for reproduction;
+the returned configuration stores only the prescribed rank. `RankSearch` requires CV and
+cannot be resolved by `with_fixed_rank()`.
+
+### Creating a user-defined rank policy { #custom-local-rank-policies }
 
 A user-defined policy receives the dimensions, singular spectrum and numerical rank of the
-prepared training predictor matrix and returns a feasible integer baseline rank. Like EPV,
-it is evaluated once per prepared partition, and the search raises the baseline to $h$
-when necessary. See the [`LocalRankPolicy` interface](api/path.md#custom-local-rank-policies)
-for the callable contract.
+prepared training predictor matrix and returns a feasible integer baseline rank. For example,
+the following function retains enough numerically supported predictor directions to account
+for at least 95% of the energy in that supported spectrum:
+
+```python
+import numpy as np
+from pipls import PiPLSSearchCV
+from pipls.selection import PredictorInfo
+
+
+def variance_rank(info: PredictorInfo) -> int:
+    s = info.singular_values[:info.numerical_rank]
+    energy = np.cumsum((s / s[0]) ** 2)
+    return int(np.searchsorted(energy, 0.95 * energy[-1]) + 1)
+
+
+search = PiPLSSearchCV(rank_selection=variance_rank)
+```
+
+Local application evaluates the policy once per prepared partition, raising the baseline
+to the component count when necessary. To prescribe the rank determined on the supplied
+matrix instead, use:
+
+```python
+fixed_search = search.with_fixed_rank(X)
+```
+
+This evaluates the same criterion using the search's preprocessing configuration. The
+[`RankPolicy` interface](api/path.md#custom-local-rank-policies) defines the callable
+contract, including valid return values and cloning requirements.
 
 ## Adaptive predictor-rank search
 
@@ -361,9 +441,8 @@ For example, the following search selects both structural dimensions by CV:
 
 ```python
 from pipls import PiPLSSearchCV
-from pipls.selection import RankSearch
 
-search = PiPLSSearchCV(rank_selection=RankSearch(), cv=5).fit(X, Y)
+search = PiPLSSearchCV(cv=5).fit(X, Y)
 selection = search.selection_
 model = search.best_estimator_
 ```
@@ -378,11 +457,7 @@ Set `refit=False` to examine the component path before fitting the final model. 
 rank policy, assuming three components were evaluated, a manual selection is:
 
 ```python
-search = PiPLSSearchCV(
-    rank_selection=RankSearch(),
-    cv=5,
-    refit=False,
-).fit(X, Y)
+search = PiPLSSearchCV(cv=5, refit=False).fit(X, Y)
 
 path = search.component_path_
 selection = search.select(n_components=3)

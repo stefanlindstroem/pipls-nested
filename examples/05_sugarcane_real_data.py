@@ -33,7 +33,7 @@ def main() -> None:
     wavelengths = np.asarray(data.feature_names, dtype=np.float64)
     response_names = list(data.target_names)
 
-    # Resolve predictor rank per search partition using EPV with five samples per rank.
+    # Opt into EPV with five samples per rank instead of exhaustive rank search.
     cv = KFold(n_splits=5, shuffle=True, random_state=0)
     search = PiPLSSearchCV(
         rank_selection=EPVRank(samples_per_rank=5.0),

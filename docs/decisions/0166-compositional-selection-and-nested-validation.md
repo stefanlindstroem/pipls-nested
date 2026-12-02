@@ -26,9 +26,10 @@ Retain the existing preprocessing, response-subspace, copy, scoring and fitted-a
 Invalid or infeasible dimensions raise; independent fitting clears selection provenance.
 
 `PiPLSSearchCV` owns rank and component selection, scoring, CV and refitting. Its rank-selection
-argument accepts `LocalRankPolicy | RankSearch | None`. Omission resolves to `EPVRank()` independently
-of the template; omitted component selection resolves to `MinimumCVMSE()`. Both structural dimensions
-of the cloned terminal regression template are overridden for candidate fitting and refitting;
+argument accepts `RankPolicy | RankSearch | None`. Omission or `None` resolves to `RankSearch()`
+with exhaustive coverage of all feasible integer ranks, independently of the template. EPV requires
+an explicit `EPVRank(...)` policy. Omitted component selection resolves to `MinimumCVMSE()`.
+Both structural dimensions of the cloned terminal regression template are overridden for candidate fitting and refitting;
 retain its other settings and supported pipeline preprocessing. No mutable constructor defaults.
 
 The search defaults to `cv=5`, `refit=True`, `n_jobs=None` and the public
@@ -41,7 +42,7 @@ The public types in `pipls.selection` are:
 | Type | Responsibility |
 |---|---|
 | `PredictorInfo` | Read-only spectral information from one prepared training partition |
-| `LocalRankPolicy` | Structural callable protocol, `__call__(info: PredictorInfo, /) -> int` |
+| `RankPolicy` | Structural callable protocol, `__call__(info: PredictorInfo, /) -> int` |
 | `FixedRank(rank)` | Constant local policy; no clipping |
 | `EPVRank(samples_per_rank=10.0, max_rank=None)` | EPV-inspired local policy |
 | `RankSearch(...)` | CV search over explicit integer ranks |
@@ -53,8 +54,9 @@ tie handling belong to [0146](0146-cv-mse-tolerance-selection.md) and
 [0148](0148-predictor-rank-tolerance-selection.md). Built-in parameterized policies retain scikit-learn
 `BaseEstimator` conventions for cloning and nested parameter management. Custom local policies
 need not inherit from it; nested parameter access is available when they implement the corresponding
-scikit-learn parameter interface. No general `RankPolicy` union alias, compulsory inheritance,
-strategy registry, extra built-in rank estimators, or compatibility aliases.
+scikit-learn parameter interface. `RankPolicy` replaces the former `LocalRankPolicy` name
+and remains a structural callable protocol. No compulsory inheritance, strategy registry,
+extra built-in rank estimators, or compatibility aliases.
 
 There are three principal workflows: direct fixed-complexity regression; component search under
 one local rank policy; and joint component/rank search (exhaustive or adaptive). `FixedComponents`
@@ -107,6 +109,22 @@ not sufficient. Preserve native pipeline prediction, custom scoring and regressi
 semantics. Preserve bounded, partition-local exact decomposition reuse and no cross-fit learned
 cache (see [0168](0168-reference-implementation-cleanup.md)). Avoid a generic pipeline-caching
 framework; see that decision for the supported pipeline and subclass boundary.
+
+### Fixed application of a rank policy
+
+`PiPLSSearchCV.with_fixed_rank(X, y=None)` returns an unfitted clone of the search with
+its predictor-information policy resolved once and replaced by `FixedRank`. Retain the
+other configuration parameters. An existing `FixedRank` is retained; `RankSearch` (also
+the default) raises because rank selection requires CV. For built-in EPV, use the nominal
+dimensional rule with the optional cap, without numerical clipping or a predictor SVD.
+For other callable policies, reuse the verified spectrum and partition-rank validation.
+Use the configured terminal scaling and fit cloned standard pipeline preprocessing on
+private copies of supplied inputs, accepting responses when needed. Do not retain that
+fitted preprocessing. The standard pipeline boundary applies to this operation; pipeline
+subclasses are unsupported. Subsequent CV and refitting use the ordinary prescribed-rank
+contract, with no component-count floor or silent clipping. The returned policy carries no
+additional provenance. Document the distinction between shape-only EPV and data-dependent
+fixed selection in [Path and selection](../path_selection.md#fixing-a-predictor-rank-policy).
 
 ### Search evidence, selection and refitting
 

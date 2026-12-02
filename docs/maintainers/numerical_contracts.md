@@ -88,12 +88,12 @@ min(p_min, n_train_min - 1, r_num_min)
 An explicit positive integer `RankSearch.max_rank` adds a user restriction by taking the minimum with
 that hard ceiling. `max_rank=None` adds no statistical or heuristic cap.
 
-`RankSearch()` uses the complete feasible integer domain. Its default exhaustive coverage evaluates
-every admissible pair; adaptive coverage may evaluate a deterministic subset. `FixedRank` prescribes
+The default search policy `RankSearch()` exhaustively evaluates every admissible pair in the
+complete feasible integer domain; adaptive coverage may evaluate a deterministic subset. `FixedRank` prescribes
 one integer rank. Only `RankSearch` carries predictor-rank optimization evidence, including for a
 singleton candidate list.
 
-The default search policy `EPVRank()` resolves rank per training partition, with
+The explicit opt-in policy `EPVRank()` resolves rank per training partition, with
 `samples_per_rank=10.0`. Values below 5 remain legal (above 1) and emit
 `PredictorRankSupportWarning`. The per-fit formula is defined in
 [Path and selection](../path_selection.md#epv-policy). Preflight resolves the local policy
@@ -101,7 +101,9 @@ from the prepared spectrum; candidate fitting uses the larger of the valid retur
 $h$. The common hard rank bound limits the component domain. The adjustment itself is silent,
 including above the EPV heuristic cap; existing parameter warnings remain unchanged. The candidate cache uses `(h, None)`
 for data-dependent local policies within that search; integer candidates use `(h, r)`. The evaluator records actual fitted
-ranks for both. See the [public evidence contract](../path_selection.md#local-policy-evidence).
+ranks for both. `with_fixed_rank()` resolves a policy before CV and returns an unfitted clone
+with `FixedRank`, as specified in [Decision 0166](../decisions/0166-compositional-selection-and-nested-validation.md).
+Fixed EPV uses prepared dimensions without a predictor SVD. See the [public evidence contract](../path_selection.md#local-policy-evidence).
 
 Candidate configurations satisfy `1 <= n_components <= min(n_targets, predictor_rank_)` in each
 fit. Fold-local preprocessing, scoring, and warning suppression must not leak validation data.

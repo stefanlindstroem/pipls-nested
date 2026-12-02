@@ -71,9 +71,46 @@ same data, the resulting CV diagnostics are selection-conditioned. Ordinary CV o
 regression holds both structural dimensions fixed, even if a data-dependent local policy
 determined its original full-input rank. The rank must be feasible in every new training
 partition; warnings or errors may occur when it is not well supported or infeasible. To repeat
-local rank resolution, evaluate the search instead. Fold evidence records fitted integer ranks;
+local rank resolution, evaluate the search instead. To prescribe only the rank before CV
+and repeat component selection within outer training partitions, use a search configured via
+[`with_fixed_rank()`](path_selection.md#fixing-a-predictor-rank-policy). When rank determination
+uses measured values from the complete dataset, the assessment is conditional on that choice.
+Fold evidence records fitted integer ranks;
 nested evidence also records the local `rank_policy_description` from the search selection, not
 later constructor changes. See [Path and selection](path_selection.md) for the selection rules.
+
+### Nested CV with a prescribed rank
+
+Determine the rank before CV, then pass the configured search to `cross_validate()`
+to repeat component selection in each outer training partition. For example:
+
+```python
+from pipls import PiPLSSearchCV
+from pipls.selection import EPVRank
+
+search = PiPLSSearchCV(
+    rank_selection=EPVRank(samples_per_rank=5),
+    cv=5,
+).with_fixed_rank(X)
+
+results = cross_validate(
+    search, X, Y, cv=5,
+    scoring=neg_response_standardized_mse,
+    return_estimator=True, return_indices=True, error_score="raise",
+)
+report = OOFReport.from_cv_results(results, X, Y)
+```
+
+With direct regression, this EPV rank depends only on the supplied matrix dimensions
+and the prescribed heuristic parameters. Each fit still estimates its own predictor
+subspace, response directions and regression coefficients. The component count is
+selected independently within each outer training partition. The report's fold results
+contain the prescribed predictor rank and the selected component count. The original
+search remains unfitted; call `search.fit(X, Y)` to select and fit the final model.
+
+For data-dependent spectral policies or transformations whose output dimensions depend
+on measured values, see the qualifications under [fixing a predictor-rank
+policy](path_selection.md#fixing-a-predictor-rank-policy).
 
 ## Ordered out-of-fold predictions { #ordered-out-of-fold-predictions }
 

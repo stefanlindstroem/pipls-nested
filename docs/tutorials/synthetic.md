@@ -30,8 +30,8 @@ scores and noise for each observation.
 --8<-- "examples/02_synthetic_path_selection.py:fit-synthetic-search"
 ```
 
-The search uses reproducible shuffled five-fold cross-validation and `RankSearch()` to select
-predictor rank at each component count. With `refit=False`, the search computes selection evidence
+The search uses reproducible shuffled five-fold cross-validation and the default exhaustive
+rank search to select predictor rank at each component count. With `refit=False`, the search computes selection evidence
 without fitting a final model. For grouped or ordered data, choose a splitter appropriate to the
 sampling design.
 

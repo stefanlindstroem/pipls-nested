@@ -31,8 +31,11 @@ The dominant work is approximately the number of evaluated candidate pairs times
 materialized validation splits. Inspect `search.cv_results_["n_components"].size` and
 `search.n_splits_` before changing the protocol.
 
-Adjust `n_jobs` to control parallel execution; more workers may increase memory use. Restrict
-candidates or repetitions if the resulting change in selection evidence is acceptable. Reuse
+The default exhaustive search can require many fits for a large rank domain. Explicitly
+request `RankSearch(search_method="adaptive")` for approximate candidate coverage or
+`EPVRank()` for sample-size-based rank determination (via `rank_selection`). Adjust `n_jobs`
+to control parallel execution; more workers may increase memory use. Restrict candidates or
+repetitions if the resulting change in selection evidence is acceptable. Reuse
 one OOF report instead of recomputing it for each downstream output. See [Computational
 consequences](path_selection.md#computational-consequences).
 

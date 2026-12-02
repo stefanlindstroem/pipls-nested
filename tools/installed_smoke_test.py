@@ -62,10 +62,21 @@ def main() -> None:
         )
 
     search_defaults = PiPLSSearchCV().fit(X, Y)
-    if not isinstance(search_defaults.rank_selection_, EPVRank):
-        raise AssertionError("Installed search does not use EPV by default.")
-    if search_defaults.rank_selection_.samples_per_rank != 10.0:
-        raise AssertionError("Installed EPV default does not use c=10.")
+    if (
+        not isinstance(search_defaults.rank_selection_, RankSearch)
+        or search_defaults.rank_selection_.search_method != "exhaustive"
+        or not search_defaults.search_is_exhaustive_
+    ):
+        raise AssertionError("Installed search does not use exhaustive rank search by default.")
+    pairs = set(
+        zip(
+            search_defaults.cv_results_["n_components"],
+            search_defaults.cv_results_["predictor_rank"],
+            strict=True,
+        )
+    )
+    if pairs != {(h, r) for h in range(1, 3) for r in range(h, 5)}:
+        raise AssertionError("Installed default search did not evaluate the full feasible domain.")
 
     search = PiPLSSearchCV(
         component_selection=FixedComponents(1),
@@ -99,6 +110,27 @@ def main() -> None:
         or epv_search.fit_selected(X, Y).predictor_rank_ != 2
     ):
         raise AssertionError("Installed EPV policy did not resolve fitting-local ranks.")
+
+    original_selection = epv_search.selection_
+    fixed_epv_search = epv_search.with_fixed_rank(X)
+    if (
+        fixed_epv_search is epv_search
+        or not isinstance(fixed_epv_search.rank_selection, FixedRank)
+        or fixed_epv_search.rank_selection.rank != 2
+        or hasattr(fixed_epv_search, "selection_")
+        or epv_search.selection_ is not original_selection
+        or not isinstance(epv_search.rank_selection, EPVRank)
+    ):
+        raise AssertionError("Installed fixed EPV configuration failed.")
+    if fixed_epv_search.fit(X, Y) is not fixed_epv_search:
+        raise AssertionError("Installed search fit did not return self.")
+    if (
+        fixed_epv_search.selection_.predictor_rank_policy != "fixed"
+        or fixed_epv_search.selection_.split_predictor_ranks != (2, 2)
+        or fixed_epv_search.best_estimator_.predictor_rank_ != 2
+        or not np.isfinite(fixed_epv_search.predict(X[:2])).all()
+    ):
+        raise AssertionError("Installed fixed EPV search and refit failed.")
 
     least_squares_search = PiPLSSearchCV(
         estimator=PiPLSRegression(

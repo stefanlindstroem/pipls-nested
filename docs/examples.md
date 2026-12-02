@@ -28,7 +28,7 @@ datasets and their provenance, see the [dataset guide](datasets.md).
    which generates all its figures.
 
 5. **`05_sugarcane_real_data.py` — spectral regression with an EPV rank policy.** Select the predictor
-   rank using fit-local EPV and the component count using CV-MSE. Inspect selection-conditioned CV
+   rank using an explicit fit-local `EPVRank` policy and the component count using CV-MSE. Inspect selection-conditioned CV
    diagnostics at the selected dimensions and interpret the retained predictor directions on
    [Sugarcane](datasets.md#sugarcane-spectral-integration). See the
    [EPV policy](path_selection.md#epv-policy) and the distinct roles of

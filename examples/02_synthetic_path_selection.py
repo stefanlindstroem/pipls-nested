@@ -13,7 +13,6 @@ from pipls import PiPLSSearchCV
 from pipls.component_path import ComponentPath, PredictorRankProfile
 from pipls.datasets import make_synthetic_data
 from pipls.inspection import PredictionDiagnostics, prediction_diagnostics
-from pipls.selection import RankSearch
 
 # --8<-- [end:synthetic-imports]
 
@@ -34,7 +33,7 @@ Y_train, Y_test = Y[:120], Y[120:]
 
 # --8<-- [start:fit-synthetic-search]
 cv = KFold(n_splits=5, shuffle=True, random_state=0)
-search = PiPLSSearchCV(cv=cv, rank_selection=RankSearch(), refit=False).fit(X_train, Y_train)
+search = PiPLSSearchCV(cv=cv, refit=False).fit(X_train, Y_train)
 # --8<-- [end:fit-synthetic-search]
 
 # --8<-- [start:inspect-synthetic-component-path]

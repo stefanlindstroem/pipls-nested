@@ -21,7 +21,8 @@ sections first; the longer Matplotlib rendering sections follow.
 ## Start here
 
 - `01_pulp_quick_start.py`: the shortest installed-data workflow. It loads Pulp through
-  `load_pulp()`, evaluates the default component path, applies the minimum-CV-MSE rule through
+  `load_pulp()`, evaluates the full feasible integer domain with the default exhaustive search,
+  applies the minimum-CV-MSE rule through
   automatic refitting, and combines all standardized observed and fitted responses in one plot. The plotted
   values describe full-data calibration fit, not OOF validation.
 - `02_synthetic_path_selection.py`: the short manual-selection workflow. It generates independent
@@ -67,7 +68,7 @@ Grouped and temporal validation require application-specific sampling semantics 
   selection, nested CV diagnostics, and full-data model interpretation.
   Nested assessment fixes the prescribed component count and repeats rank
   selection within each outer training partition. Factors use TI-positive orientation.
-- `05_sugarcane_real_data.py`: fit-local EPV(5), automatic minimum-CV-MSE component
+- `05_sugarcane_real_data.py`: explicit fit-local `EPVRank(5)`, automatic minimum-CV-MSE component
   selection, selection-conditioned CV, and wavelength-aware interpretation.
 - `06_tobacco_real_data.py`: adaptive `RankSearch` with full predictor SVD and separate 20%
   rank and component tolerances, with selection-conditioned CV diagnostics. The full-data search supplies the rank and component threshold

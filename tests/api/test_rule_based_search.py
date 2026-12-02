@@ -22,10 +22,21 @@ def data():
 def test_default_rules(data):
     X, y = data
     search = PiPLSSearchCV(cv=5).fit(X, y)
-    assert isinstance(search.rank_selection_, EPVRank)
+    assert isinstance(search.rank_selection_, RankSearch)
+    assert search.rank_selection_.search_method == "exhaustive"
+    assert search.rank_selection is None
     assert isinstance(search.component_selection_, MinimumCVMSE)
     assert search.select() == search.select(component_selection=MinimumCVMSE())
-    assert search.fit_selected(X, y).predictor_rank_ == max(5, search.selection_.n_components)
+    assert search.fit_selected(X, y).predictor_rank_ == search.selection_.predictor_rank
+    explicit = clone(search).set_params(rank_selection=RankSearch()).fit(X, y)
+    for key in ("n_components", "predictor_rank"):
+        np.testing.assert_array_equal(search.cv_results_[key], explicit.cv_results_[key])
+    np.testing.assert_allclose(
+        search.cv_results_["mean_test_score"], explicit.cv_results_["mean_test_score"],
+        rtol=1e-12, atol=1e-14,
+    )
+    assert search.best_params_ == explicit.best_params_
+    np.testing.assert_allclose(search.predict(X), explicit.predict(X))
 
 
 @pytest.mark.parametrize("pipeline", [False, True])

@@ -28,10 +28,11 @@ the regression coefficients and $\mathbf{E}$ the residuals.
   response variables.
 
 These dimensions can be prescribed with [`PiPLSRegression`](api/regression.md) or selected
-using [`PiPLSSearchCV`](api/path.md). By default, the search resolves the predictor rank using
-the EPV heuristic and selects the component count by response-standardized cross-validation
-mean squared error (CV-MSE). With `RankSearch`, it also selects the predictor rank by CV. See
-[Path and selection](path_selection.md) for the available selection policies.
+using [`PiPLSSearchCV`](api/path.md). By default, the search evaluates every feasible pair
+of structural dimensions using response-standardized cross-validation mean squared error
+(CV-MSE). It selects a predictor rank at each component count and then selects the component
+count. To use the sample-size-based EPV heuristic instead, explicitly pass
+`rank_selection=EPVRank()`. See [Path and selection](path_selection.md) for the available policies.
 
 ## From data assembly to prediction and interpretation
 

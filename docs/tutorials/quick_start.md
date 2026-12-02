@@ -30,10 +30,11 @@ centering and scaling internally.
 --8<-- "examples/01_pulp_quick_start.py:fit-selected-pulp-model"
 ```
 
-`PiPLSSearchCV` uses cross-validation to select the component count. The default EPV policy
-determines the predictor rank from the training sample size and feasible rank limits, raising it
-to the component count when needed. The search automatically refits the selected model to all
-observations. `best_estimator_` contains the fitted `PiPLSRegression` model, which can be used
+`PiPLSSearchCV` uses an exhaustive search with cross-validation by default to select the
+predictor rank and component count. It evaluates every feasible pair of structural dimensions,
+selects the rank at each component count, and then selects the component count by CV-MSE.
+The search automatically refits the selected model to all observations. `best_estimator_` contains
+the fitted `PiPLSRegression` model, which can be used
 to predict responses for new observations.
 
 ## Inspect the fitted responses

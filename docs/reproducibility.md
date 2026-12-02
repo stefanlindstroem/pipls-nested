@@ -86,7 +86,12 @@ materialize one validation protocol and reuse the same split indices for both se
 differences are not confounded with resampling variation. Record the policy together with scaling,
 rank-search policy, component-selection rule, and random seeds.
 
-The quick-start example uses the package default, unshuffled five-fold CV. The other maintained
+The quick-start example uses the package defaults: exhaustive rank search and unshuffled
+five-fold CV. To reproduce an analysis that uses EPV, explicitly specify `rank_selection=EPVRank(...)`
+and record its parameters. To reproduce the companion paper's rank convention, resolve
+EPV before CV with [`with_fixed_rank()`](path_selection.md#fixing-a-predictor-rank-policy).
+Record the reference dataset dimensions, policy parameters and resulting prescribed rank.
+The other maintained
 examples using a single five-fold partition use `KFold(n_splits=5, shuffle=True, random_state=0)`.
 The complete Pulp workflow uses ten seeded repetitions of five-fold CV at both selection and
 assessment levels. Every stochastic maintained CV protocol has an explicit seed.

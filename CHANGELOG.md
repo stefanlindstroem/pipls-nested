@@ -1,5 +1,17 @@
 # Changelog
 
+## Unreleased
+
+- Add `PiPLSSearchCV.with_fixed_rank(X, y=None)` to resolve a predictor-information policy
+  once using the configured preprocessing and return an unfitted search with `FixedRank`.
+  Fixed EPV uses matrix dimensions without numerical clipping or a predictor SVD.
+  Rename the callable `LocalRankPolicy` protocol to `RankPolicy`, without an alias.
+
+- Change the default predictor-rank policy of `PiPLSSearchCV` from `EPVRank()` to
+  exhaustive `RankSearch()` over all feasible integer ranks. To retain the former
+  default behavior, explicitly pass `rank_selection=EPVRank()` (with `samples_per_rank=10`).
+  Existing explicit rank policies and the default component-selection rule are unchanged.
+
 ## 0.2.0 - 2026-11-29
 
 This release continues development of the `pipls` distribution and import package in the
